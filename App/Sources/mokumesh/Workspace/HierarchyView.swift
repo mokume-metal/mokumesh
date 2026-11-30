@@ -22,7 +22,7 @@ struct HierarchyView: View {
         List(selection: Binding(get: { session.selection.items }, set: { session.selection.set($0) })) {
             Section("入力") {
                 if session.inputItems.isEmpty {
-                    Text("届いている映像なし").foregroundStyle(.secondary)
+                    Text("届いている映像なし").font(.callout).foregroundStyle(.tertiary)
                 }
                 ForEach(session.inputItems) { item in
                     inputRow(item).tag(ItemID.input(item.name))
@@ -50,7 +50,6 @@ struct HierarchyView: View {
         } primaryAction: { items in
             if items.count == 1, case .layer(let id) = items.first { beginRenaming(id) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
     }
 
     // MARK: - 行
@@ -70,7 +69,8 @@ struct HierarchyView: View {
         let visible = layer.surface?.visible ?? layer.mask?.visible ?? true
         HStack(spacing: 6) {
             Image(systemName: layer.surface != nil ? "square.on.square" : "square.dashed")
-                .foregroundStyle(.secondary)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.tint)
             if renaming == layer.id {
                 TextField("名前", text: $draftName)
                     .textFieldStyle(.plain)
@@ -102,18 +102,26 @@ struct HierarchyView: View {
         let missing = session.missingDisplays.contains { $0.id == output.id }
         return HStack(spacing: 6) {
             Label(output.display.name, systemImage: "display").lineLimit(1)
+                .symbolRenderingMode(.hierarchical)
             Spacer(minLength: 4)
             if missing {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     .help("表示装置 \(output.display.name) が見つからない")
             }
-            Text(mode.label).font(.caption).foregroundStyle(.secondary)
+            Text(mode.label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(mode == .preview ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(
+                    mode == .preview ? AnyShapeStyle(.quaternary) : AnyShapeStyle(Color.accentColor), in: .capsule)
         }
     }
 
     private func regionRow(_ region: MappingConfig.Region) -> some View {
         HStack(spacing: 6) {
             Label(region.name, systemImage: "videoprojector").lineLimit(1)
+                .symbolRenderingMode(.hierarchical)
             Spacer(minLength: 4)
             Text("\(Int(region.placement.width))×\(Int(region.placement.height))")
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -137,41 +145,6 @@ struct HierarchyView: View {
         if items.isEmpty {
             Button("面を足す") { session.addSurface() }
         }
-    }
-
-    private var bottomBar: some View {
-        HStack(spacing: 2) {
-            Menu {
-                Button("面を足す") { session.addSurface() }
-                Divider()
-                Section("出力を足す") {
-                    ForEach(session.displays) { display in
-                        Button("\(display.name)  (\(Int(display.pixelWidth))×\(Int(display.pixelHeight)))") {
-                            session.addOutput(display: display)
-                        }
-                    }
-                    Button("表示装置なし (窓で確かめる)") { session.addOutput(display: nil) }
-                }
-            } label: {
-                Image(systemName: "plus")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("面か出力を足す")
-            Button {
-                session.deleteSelection()
-            } label: {
-                Image(systemName: "minus")
-            }
-            .buttonStyle(.borderless)
-            .disabled(!session.canDeleteSelection)
-            .help("選んだ面か出力を消す")
-            Spacer()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(.bar)
     }
 
     private func beginRenaming(_ id: MappingConfig.LayerID) {

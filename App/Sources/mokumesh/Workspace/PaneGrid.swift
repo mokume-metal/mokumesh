@@ -5,23 +5,27 @@ import MokumeshEditor
 import MokumeshMapping
 import SwiftUI
 
-/// 操作窓の中央。2×2 のペインと、下端の知らせ。
+/// 操作窓の中央。2×2 のペインと、知らせることがあるときだけ下端に浮く状態のカプセル。
 struct WorkspaceContentView: View {
     let context: AppContext
 
     var body: some View {
-        VStack(spacing: 0) {
-            PaneGrid(context: context)
-            Divider()
-            StatusBar(context: context)
-        }
+        PaneGrid(context: context)
+            .padding(PaneGrid.gap)
+            .overlay(alignment: .bottom) {
+                StatusCapsule(context: context).padding(.bottom, PaneGrid.gap * 2)
+            }
     }
 }
 
 /// 2×2 のペイン。枠は `PaneLayout` が求め、ここは置くだけ (仕切りのドラッグ・最大化・畳み)。
 struct PaneGrid: View {
     let context: AppContext
-    private let metrics = PaneLayout.Metrics(header: 26, divider: 1, minimum: 140)
+    /// ペインの間と外周の隙間。仕切りの線の代わりに、角丸のカードを隙間で分ける。
+    static let gap: Double = 8
+    /// ペインの角の丸み。窓の角 (macOS 26 で約 16) から隙間を引いて同心に揃える。
+    static let cornerRadius: Double = 10
+    private let metrics = PaneLayout.Metrics(header: PaneChrome<EmptyView>.headerHeight, divider: gap, minimum: 140)
 
     private var session: EditorSession { context.session }
 
@@ -31,7 +35,7 @@ struct PaneGrid: View {
             let layout = session.paneLayout
             let frames = layout.frames(width: size.width, height: size.height, metrics: metrics)
             ZStack(alignment: .topLeading) {
-                Color(nsColor: .separatorColor)
+                Color.clear
                 ForEach(PaneKind.allCases) { kind in
                     if let frame = frames[kind] {
                         PaneChrome(context: context, kind: kind) { pane(kind) }
@@ -93,78 +97,114 @@ struct PaneGrid: View {
     }
 }
 
-/// ペイン 1 つの見出しと中身。見出しのダブルクリックで最大化、ボタンで畳む・最大化する。
+/// ペイン 1 つ。角丸のカードに、題と、畳む・最大化のボタンを載せる。
+/// 見出しのダブルクリックで最大化する。
 struct PaneChrome<Content: View>: View {
     let context: AppContext
     let kind: PaneKind
     @ViewBuilder let content: () -> Content
+
+    /// 見出しの高さ。畳んだペインはこの高さだけ残る。
+    static var headerHeight: Double { 30 }
 
     private var session: EditorSession { context.session }
 
     var body: some View {
         let collapsed = session.paneLayout.collapsed.contains(kind)
         let maximized = session.paneLayout.maximized == kind
+        let shape = RoundedRectangle(cornerRadius: PaneGrid.cornerRadius, style: .continuous)
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Button {
+            HStack(spacing: 4) {
+                PaneButton(
+                    symbol: collapsed ? "chevron.right" : "chevron.down", help: collapsed ? "開く" : "畳む"
+                ) {
                     session.paneLayout.toggleCollapsed(kind)
-                } label: {
-                    Image(systemName: collapsed ? "chevron.right" : "chevron.down").frame(width: 12)
                 }
-                .buttonStyle(.borderless)
                 .disabled(maximized)
-                .help(collapsed ? "開く" : "畳む")
-                Text(kind.title).font(.callout.weight(.semibold))
+                Text(kind.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Button {
+                PaneButton(
+                    symbol: maximized
+                        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                    help: maximized ? "元に戻す" : "最大化"
+                ) {
                     session.paneLayout.toggleMaximized(kind)
-                } label: {
-                    Image(
-                        systemName: maximized
-                            ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }
-                .buttonStyle(.borderless)
-                .help(maximized ? "元に戻す" : "最大化")
             }
-            .padding(.horizontal, 8)
-            .frame(height: 26)
-            .background(.bar)
+            .padding(.horizontal, 6)
+            .frame(height: Self.headerHeight)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { session.paneLayout.toggleMaximized(kind) }
             if !collapsed {
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.black)
-                    .clipped()
+                    // 中身は常に黒地のキャンバスなので、その上の文字と操作は暗い外観で描く
+                    .environment(\.colorScheme, .dark)
+                    .clipShape(.rect(cornerRadius: PaneGrid.cornerRadius - 4, style: .continuous))
+                    .padding([.horizontal, .bottom], 4)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(.background.secondary, in: shape)
+        .overlay(shape.strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
     }
 }
 
-/// 操作窓の下端。受け手の状態・見つからない表示装置・最後の知らせ。
-struct StatusBar: View {
+/// ペインの見出しの小さな丸いボタン。
+private struct PaneButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 18, height: 18)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.borderless)
+        .buttonBorderShape(.circle)
+        .foregroundStyle(.secondary)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// 操作窓の下端に浮く状態のカプセル。受け手の不具合・見つからない表示装置・最後の知らせを、
+/// 出すものがあるときだけ出す (チャンネルは窓の subtitle にある)。
+struct StatusCapsule: View {
     let context: AppContext
 
     var body: some View {
-        HStack(spacing: 12) {
-            Label("チャンネル \(context.document.config.channel)", systemImage: "antenna.radiowaves.left.and.right")
-                .foregroundStyle(.secondary)
-            if let error = context.status.receiverError {
-                Text(error).foregroundStyle(.red)
-            }
-            let missing = context.session.missingDisplays.map(\.display.name)
-            if !missing.isEmpty {
-                Label("見つからない表示装置: \(missing.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+        let error = context.status.receiverError
+        let missing = context.session.missingDisplays.map(\.display.name)
+        let message = context.status.message
+        if error != nil || !missing.isEmpty || message != nil {
+            HStack(spacing: 12) {
+                if let error {
+                    Label(error, systemImage: "antenna.radiowaves.left.and.right.slash")
+                        .foregroundStyle(.red)
+                }
+                if !missing.isEmpty {
+                    Label(
+                        "見つからない表示装置: \(missing.joined(separator: ", "))",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
                     .foregroundStyle(.yellow)
+                }
+                if let message {
+                    Text(message).foregroundStyle(.secondary)
+                }
             }
-            Spacer()
-            if let message = context.status.message {
-                Text(message).foregroundStyle(.secondary).lineLimit(1)
-            }
+            .font(.callout)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .glassEffect(.regular, in: .capsule)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
-        .font(.caption)
-        .padding(.horizontal, 10)
-        .frame(height: 24)
     }
 }

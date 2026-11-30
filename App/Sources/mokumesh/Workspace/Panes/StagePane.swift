@@ -70,7 +70,9 @@ struct StagePane: View {
         }
         .overlay {
             if config.layers.isEmpty && config.outputs.isEmpty {
-                PanePlaceholder(text: "面も出力もまだありません。\n階層の ＋ から足してください。")
+                PanePlaceholder(
+                    title: "面も出力もありません", systemImage: "square.on.square.dashed",
+                    description: "ツールバーの ＋ から足してください。")
             }
         }
     }

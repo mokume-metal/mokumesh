@@ -29,13 +29,15 @@ struct OutputPane: View {
 
     var body: some View {
         if let output = current {
-            VStack(spacing: 0) {
-                controls(output)
-                Divider()
-                preview(output)
-            }
+            // 切り替えはプレビューの上に浮くガラスに載せる (内容の上の操作の層)
+            preview(output)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    controls(output).padding(.top, 8)
+                }
         } else {
-            PanePlaceholder(text: "出力がまだありません。\n階層の ＋ から出力を足してください。")
+            PanePlaceholder(
+                title: "出力がありません", systemImage: "display",
+                description: "ツールバーの ＋ から出力を足してください。")
         }
     }
 
@@ -73,18 +75,12 @@ struct OutputPane: View {
             if session.mode(of: output.id) == .fullscreen {
                 DisplayPicker(context: context, output: output)
             }
-            Spacer(minLength: 0)
-            Toggle(
-                "4 隅",
-                isOn: Binding(get: { session.showsKeystoneHandles }, set: { session.showsKeystoneHandles = $0 })
-            )
-            .toggleStyle(.button)
-            .help("出力の窓に台形補正の 4 隅を出し、ドラッグと矢印キー (shift で 10 画素) で動かす")
         }
+        // 4 隅の入り切りはツールバーにある
         .controlSize(.small)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(.bar)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .glassEffect(.regular, in: .capsule)
     }
 
     // MARK: - プレビュー

@@ -31,8 +31,16 @@ struct InspectorView: View {
             case .input(let name):
                 InputInspector(context: context, name: name)
             case nil:
-                PanePlaceholder(
-                    text: session.selection.isEmpty ? "何も選んでいません" : "\(session.selection.items.count) 項目を選んでいます")
+                if session.selection.isEmpty {
+                    PanePlaceholder(
+                        title: "何も選んでいません", systemImage: "sidebar.right",
+                        description: "階層かペインで面・出力・映像を選ぶと、ここに数値が出ます。")
+                } else {
+                    PanePlaceholder(
+                        title: "\(session.selection.items.count) 項目を選んでいます",
+                        systemImage: "square.stack.3d.up",
+                        description: "数値は 1 つだけ選んだときに出ます。")
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

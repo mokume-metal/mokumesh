@@ -8,9 +8,13 @@ import SwiftUI
 /// 操作窓。階層・中央のペイン・inspector を `NSSplitViewController` の 3 項目に並べる
 /// (ADR-0003 決定 8)。
 ///
-/// メニューの項目 (面を足す・消す・ペインの最大化など) は responder chain でここに届く。
+/// 内容は題の帯の下まで広げ (`.fullSizeContentView`)、階層と inspector を内容の上に浮くガラスにする。
+/// 足す・消すなどの操作はツールバーに集める。メニューとツールバーの項目 (面を足す・消す・
+/// ペインの最大化など) は responder chain でここに届き、使えるかどうかは 1 つの判定で決める。
 @MainActor
-final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
+final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
+    NSToolbarDelegate, NSToolbarItemValidation, NSMenuDelegate
+{
     private unowned let context: AppContext
     private var session: EditorSession { context.session }
 
@@ -18,9 +22,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         self.context = context
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.minSize = NSSize(width: 960, height: 600)
         window.tabbingMode = .disallowed
+        window.toolbarStyle = .unified
 
         let split = NSSplitViewController()
         let sidebar = NSSplitViewItem(sidebarWithViewController: Self.host(HierarchyView(context: context)))
@@ -38,6 +43,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.setContentSize(NSSize(width: 1440, height: 900))
         super.init(window: window)
         window.delegate = self
+        let toolbar = NSToolbar(identifier: "mokumesh.workspace.toolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        window.toolbar = toolbar
         if !window.setFrameUsingName("mokumesh.workspace") { window.center() }
         window.setFrameAutosaveName("mokumesh.workspace")
         context.document.observeChanges { [weak self] _, _ in self?.refreshTitle() }
@@ -61,6 +70,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.title = url?.lastPathComponent ?? "名称未設定"
         window.representedURL = url
         window.isDocumentEdited = context.document.isDirty
+        window.subtitle = "チャンネル \(context.document.config.channel)"
     }
 
     /// 操作窓の載っている表示装置を、出し方の決まりに知らせる (そこを全画面で覆わないため)。
@@ -103,10 +113,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         session.showsKeystoneHandles.toggle()
     }
 
+    @objc func addOutput(_ sender: NSMenuItem) {
+        let display = sender.representedObject as? DisplayInfo
+        session.addOutput(display: display)
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(delete(_:)):
-            return session.canDeleteSelection
+            return canPerform(menuItem.action)
         case #selector(togglePaneMaximized(_:)):
             let pane = PaneKind.allCases.indices.contains(menuItem.tag) ? PaneKind.allCases[menuItem.tag] : nil
             menuItem.state = pane != nil && session.paneLayout.maximized == pane ? .on : .off
@@ -117,5 +132,105 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         default:
             return true
         }
+    }
+
+    /// メニューとツールバーで共通の、使えるかどうかの判定。
+    private func canPerform(_ action: Selector?) -> Bool {
+        switch action {
+        case #selector(delete(_:)): session.canDeleteSelection
+        default: true
+        }
+    }
+
+    // MARK: - ツールバー
+
+    private enum ToolbarID {
+        static let add = NSToolbarItem.Identifier("mokumesh.add")
+        static let delete = NSToolbarItem.Identifier("mokumesh.delete")
+        static let keystone = NSToolbarItem.Identifier("mokumesh.keystone")
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [
+            .toggleSidebar, .sidebarTrackingSeparator, ToolbarID.add, ToolbarID.delete, .flexibleSpace,
+            ToolbarID.keystone, .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector,
+        ]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar) + [.space]
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        switch identifier {
+        case ToolbarID.add:
+            let item = NSMenuToolbarItem(itemIdentifier: identifier)
+            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "足す")
+            item.label = "足す"
+            item.toolTip = "面か出力を足す"
+            item.showsIndicator = true
+            let menu = NSMenu()
+            menu.delegate = self
+            item.menu = menu
+            return item
+        case ToolbarID.delete:
+            return button(
+                identifier, symbol: "trash", label: "消す", tip: "選んだ面か出力を消す", action: #selector(delete(_:)))
+        case ToolbarID.keystone:
+            // 入り切りの状態を見せるため、押したままになるボタンを置く
+            let item = button(
+                identifier, symbol: "skew", label: "4 隅",
+                tip: "出力の窓に台形補正の 4 隅を出し、ドラッグと矢印キー (shift で 10 画素) で動かす",
+                action: #selector(toggleKeystoneHandles(_:)))
+            let toggle = NSButton(
+                image: item.image!, target: self, action: #selector(toggleKeystoneHandles(_:)))
+            toggle.setButtonType(.pushOnPushOff)
+            toggle.bezelStyle = .toolbar
+            toggle.toolTip = item.toolTip
+            item.view = toggle
+            return item
+        default:
+            return nil
+        }
+    }
+
+    private func button(
+        _ identifier: NSToolbarItem.Identifier, symbol: String, label: String, tip: String, action: Selector
+    ) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.label = label
+        item.toolTip = tip
+        item.action = action
+        item.target = self
+        return item
+    }
+
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if item.itemIdentifier == ToolbarID.keystone {
+            // 押したままの見た目で、いま出しているかを示す
+            (item.view as? NSButton)?.state = session.showsKeystoneHandles ? .on : .off
+        }
+        return canPerform(item.action)
+    }
+
+    /// 足すメニュー。表示装置は抜き差しで変わるので、開くたびに作り直す。
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.addItem(withTitle: "面を足す", action: #selector(addSurface(_:)), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "出力を足す"))
+        for display in session.displays {
+            let item = menu.addItem(
+                withTitle: "\(display.name)  (\(Int(display.pixelWidth))×\(Int(display.pixelHeight)))",
+                action: #selector(addOutput(_:)), keyEquivalent: "")
+            item.representedObject = display
+            item.target = self
+        }
+        menu.addItem(withTitle: "表示装置なし (窓で確かめる)", action: #selector(addOutput(_:)), keyEquivalent: "")
+            .target = self
     }
 }

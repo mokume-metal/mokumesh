@@ -77,7 +77,8 @@ SPDX-License-Identifier: MIT
 - 外枠は `NSSplitViewController` (階層・内容・inspector の 3 項目。中身は SwiftUI)。仕切りの位置は `autosaveName` で残る
 - メニューは標準の selector (`toggleSidebar:`・`toggleInspector:`・`delete:`・`undo:`・`saveDocument:` など) と responder chain で繋ぎ、使えるかどうかは `NSMenuItemValidation` で決める
 - 取り消しは 1 つの `UndoManager` を操作窓と出力の窓で共有する
-- 窓の題に未保存の印とファイルを出す
+- 窓の題に未保存の印とファイルを出す。subtitle にチャンネルを出す
+- 見た目は macOS 26 の Liquid Glass と HIG に乗る。窓は `.fullSizeContentView` と `NSToolbar` (unified) で組み、階層と inspector を内容の上に浮くガラスにする。足す・消す・4 隅の入り切りはツールバーに集め、使えるかどうかはメニューと同じ判定で決める。**ガラスは操作の層 (ツールバー・ペインの上に浮く操作・状態のカプセル) だけに使い、キャンバスには使わない** — 映像の色を読む面にガラスの屈折や色移りを載せない。ペインは窓の角と同心の角丸のカードにし、線ではなく隙間で分ける
 
 **退けた案**:
 
