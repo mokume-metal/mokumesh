@@ -224,6 +224,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// 足すメニュー。表示装置は抜き差しで変わるので、開くたびに作り直す。
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        // NSMenuToolbarItem の中身は pull-down の NSPopUpButton で、メニューの先頭の項目をボタンの題に
+        // 使い、開いたメニューには出さない。題の役だけを持つ空の項目を先に積み、「面を足す」を食わせない (#37)
+        menu.addItem(NSMenuItem())
         menu.addItem(withTitle: "面を足す", action: #selector(addSurface(_:)), keyEquivalent: "").target = self
         menu.addItem(withTitle: "マスクを足す", action: #selector(addMask(_:)), keyEquivalent: "").target = self
         menu.addItem(.separator())
