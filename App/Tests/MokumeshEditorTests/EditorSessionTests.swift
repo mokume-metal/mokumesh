@@ -137,4 +137,64 @@ struct EditorSessionTests {
         #expect(session.windowPlan.isEmpty)
         #expect(session.mode(of: output) == .preview)
     }
+
+    // MARK: - 面の形
+
+    @Test("例: 入力の右上 1/4 を切り取った面を、ステージの中央に台形で置ける。ドラッグの取り消しは 1 回")
+    func crop_quarter_and_place_trapezoid() throws {
+        let (document, undo) = testDocument([])
+        let session = EditorSession(document: document)
+        try #require(session.addOutput(display: nil) != nil)
+        let surface = try #require(document.config.layers.first?.surface)
+
+        // 入力のペイン: 左下の隅を右上へ引き、右上 1/4 を切り取る
+        document.beginGesture("切り取りを変える")
+        for step in 1...4 {
+            let delta = Point(x: 0.125 * Double(step), y: -0.125 * Double(step))
+            let crop = try #require(QuadDrag.rectangle(surface.input, handle: .corner(3), delta: delta, bounds: .unit))
+            session.setSurfaceInput(surface.id, crop)
+        }
+        document.endGesture()
+        #expect(document.config.layers.first?.surface?.input == MappingConfig.Quad.corners(of: .init(x: 0.5, y: 0, width: 0.5, height: 0.5)))
+
+        // ステージのペイン: 4 隅を動かして中央に台形で置く
+        let trapezoid = [Point(x: 760, y: 340), Point(x: 1160, y: 340), Point(x: 1260, y: 740), Point(x: 660, y: 740)]
+        document.beginGesture("面を動かす")
+        var corners = surface.corners
+        for index in 0..<4 {
+            corners = try #require(MappingConfig.Quad.moving(corners, index, to: trapezoid[index]))
+            session.setSurfaceCorners(surface.id, corners)
+        }
+        document.endGesture()
+        #expect(document.config.layers.first?.surface?.corners == trapezoid)
+        #expect((try? document.config.validate()) != nil)
+
+        undo.undo()
+        #expect(document.config.layers.first?.surface?.corners == surface.corners)
+        #expect(document.config.layers.first?.surface?.input != surface.input)
+        undo.undo()
+        #expect(document.config.layers.first?.surface?.input == surface.input)
+    }
+
+    @Test("凹む形・裏返る形は面に入れない")
+    func rejects_concave_shapes() {
+        let (document, _) = testDocument(["a"])
+        let session = EditorSession(document: document)
+        let concave = [Point(x: 0, y: 0), Point(x: 100, y: 0), Point(x: 10, y: 10), Point(x: 0, y: 100)]
+        #expect(!session.setSurfaceCorners(.init("a"), concave))
+        let flipped = [Point(x: 1, y: 0), Point(x: 0, y: 0), Point(x: 0, y: 1), Point(x: 1, y: 1)]
+        #expect(!session.setSurfaceInput(.init("a"), flipped))
+        #expect(document.config.layers.first?.surface?.corners == MappingConfig.Quad.corners(of: .init(x: 0, y: 0, width: 100, height: 100)))
+    }
+
+    @Test("矢印キーは選んだ隅を、隅が無ければ面全体を動かす")
+    func nudge_corner_or_whole_surface() {
+        let (document, _) = testDocument(["a"])
+        let session = EditorSession(document: document)
+        session.nudgeSurface(.init("a"), corner: nil, by: Point(x: 10, y: 0))
+        #expect(document.config.layers.first?.surface?.corners == MappingConfig.Quad.corners(of: .init(x: 10, y: 0, width: 100, height: 100)))
+        session.nudgeSurface(.init("a"), corner: 2, by: Point(x: 0, y: 1))
+        #expect(document.config.layers.first?.surface?.corners[2] == Point(x: 110, y: 101))
+        #expect(document.config.layers.first?.surface?.corners[0] == Point(x: 10, y: 0))
+    }
 }
