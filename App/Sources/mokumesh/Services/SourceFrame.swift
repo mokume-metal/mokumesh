@@ -13,6 +13,8 @@ final class SourceFrame: @unchecked Sendable {
     enum Origin: Sendable {
         case link
         case syphon
+        /// アプリが作った絵 (テスト用の模様)。
+        case generated
     }
 
     let origin: Origin
@@ -42,6 +44,18 @@ final class SourceFrame: @unchecked Sendable {
         frame = link.frame
         handedHostTime = link.handedHostTime
         self.link = link
+    }
+
+    /// アプリが作った絵。`rgba8Unorm_srgb` で、乗算済み。
+    init(generated texture: any MTLTexture) {
+        origin = .generated
+        self.texture = texture
+        decodesInShader = false
+        premultiplied = true
+        arrivedHostTime = 0
+        frame = nil
+        handedHostTime = nil
+        link = nil
     }
 
     init(syphon texture: any MTLTexture, arrivedHostTime: UInt64) {

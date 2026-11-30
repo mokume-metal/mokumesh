@@ -8,10 +8,15 @@ public struct RenderScene: Equatable, Sendable {
     /// 描く場所の中の領域 (`rect` は描く場所の幅と高さで 0〜1)。
     public var regions: [MappingConfig.Region]
     public var layers: [MappingConfig.Layer]
+    /// 層が使う、テスト用の模様の映像 (映像の名前 → 中身)。描く側が絵を作って映像に混ぜる。
+    public var patterns: [String: TestPattern.Spec]
 
-    public init(regions: [MappingConfig.Region], layers: [MappingConfig.Layer]) {
+    public init(
+        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:]
+    ) {
         self.regions = regions
         self.layers = layers
+        self.patterns = patterns
     }
 }
 
@@ -63,16 +68,17 @@ public enum PaneScenes {
     }
 
     /// 出力のプレビュー: 出力の窓に映るものを、表示装置の範囲 (`viewport.model`) ごと縮めて映す。
-    public static func output(_ output: MappingConfig.Output, layers: [MappingConfig.Layer], viewport: Viewport)
-        -> RenderScene
-    {
+    public static func output(
+        _ output: MappingConfig.Output, layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:],
+        viewport: Viewport
+    ) -> RenderScene {
         RenderScene(
             regions: output.regions.map { region in
                 var placed = region
                 placed.rect = viewport.normalized(regionFrame(region, viewport: viewport))
                 return placed
             },
-            layers: layers)
+            layers: layers, patterns: patterns)
     }
 
     /// 領域が出力のプレビューの中で占める枠 (point)。

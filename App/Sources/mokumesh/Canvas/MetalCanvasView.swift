@@ -75,8 +75,8 @@ final class MetalCanvasView: NSView {
         guard let renderer = hub.renderer, bounds.width > 0, bounds.height > 0,
             let window, window.occlusionState.contains(.visible)
         else { return }
-        let frames = hub.framesForDrawing(at: link.timestamp)
         guard let scene = scene(bounds.size) else { return }
+        let frames = hub.framesForDrawing(at: link.timestamp, patterns: scene.patterns)
         renderer.draw(
             regions: scene.regions, layers: scene.layers, frames: frames, into: metalLayer, presented: presented)
     }
