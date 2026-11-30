@@ -75,6 +75,36 @@ extension EditorSession {
         }
     }
 
+    // MARK: - 面の形
+
+    /// 面の切り取り (映像の中で 0〜1 の 4 隅) を変える。ドラッグは `document.beginGesture` で挟む。
+    /// 映せない形 (裏返る・凹む) は採らない。
+    @discardableResult
+    public func setSurfaceInput(_ id: MappingConfig.LayerID, _ input: [Point]) -> Bool {
+        document.perform("切り取りを変える") { $0.updateSurface(id) { $0.input = input } }
+    }
+
+    /// 面のステージの 4 隅を変える。ドラッグは `document.beginGesture` で挟む。
+    /// 映せない形 (裏返る・凹む) は採らない。
+    @discardableResult
+    public func setSurfaceCorners(_ id: MappingConfig.LayerID, _ corners: [Point]) -> Bool {
+        document.perform("面を動かす") { $0.updateSurface(id) { $0.corners = corners } }
+    }
+
+    /// 矢印キーで面を動かす。`corner` を渡せばその隅だけ、渡さなければ面全体 (ステージの画素)。
+    @discardableResult
+    public func nudgeSurface(_ id: MappingConfig.LayerID, corner: Int?, by delta: Point) -> Bool {
+        guard let surface = document.config.layer(id)?.surface else { return false }
+        let moved: [Point]?
+        if let corner {
+            moved = QuadDrag.corner(surface.corners, corner, delta: delta)
+        } else {
+            moved = QuadDrag.translated(surface.corners, by: delta)
+        }
+        guard let moved else { return false }
+        return setSurfaceCorners(id, moved)
+    }
+
     // MARK: - 出力と領域
 
     /// 出力を足して選ぶ。表示装置を渡せばその全体を 1 台のプロジェクタにし、渡さなければ

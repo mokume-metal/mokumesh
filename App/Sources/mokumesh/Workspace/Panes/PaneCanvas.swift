@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 mokume-metal
 // SPDX-License-Identifier: MIT
 
+import AppKit
 import MokumeshEditor
 import MokumeshMapping
 import SwiftUI
@@ -12,6 +13,7 @@ import SwiftUI
 /// - `scene`: Metal に描くもの
 /// - `overlay`: 目印 (選んだものの輪郭など)
 /// - `onTap`: クリックした点 (モデルの空間)
+/// - `drag` (`dragging(_:)` で渡す): ドラッグで形を変える口
 struct PaneCanvas<Overlay: View>: View {
     let hub: FrameHub
     var inset: Double = 16
@@ -19,6 +21,29 @@ struct PaneCanvas<Overlay: View>: View {
     let scene: (Viewport) -> RenderScene?
     @ViewBuilder let overlay: (Viewport) -> Overlay
     var onTap: ((Point) -> Void)?
+    private var drag: PaneDrag?
+    /// ドラッグの途中か (`nil` は始まる前、`false` は何も掴めなかったドラッグ)。
+    @State private var grabbed: Bool?
+
+    init(
+        hub: FrameHub, inset: Double = 16, model: @escaping () -> MappingConfig.Rect,
+        scene: @escaping (Viewport) -> RenderScene?, @ViewBuilder overlay: @escaping (Viewport) -> Overlay,
+        onTap: ((Point) -> Void)? = nil
+    ) {
+        self.hub = hub
+        self.inset = inset
+        self.model = model
+        self.scene = scene
+        self.overlay = overlay
+        self.onTap = onTap
+    }
+
+    /// ドラッグで形を変える口を渡す。
+    func dragging(_ drag: PaneDrag) -> Self {
+        var copy = self
+        copy.drag = drag
+        return copy
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -28,6 +53,24 @@ struct PaneCanvas<Overlay: View>: View {
                 overlay(viewport).allowsHitTesting(false)
             }
             .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 3)
+                    .onChanged { value in
+                        guard let drag else { return }
+                        if grabbed == nil {
+                            let start = Point(x: value.startLocation.x, y: value.startLocation.y)
+                            grabbed = drag.began(start, viewport, NSEvent.modifierFlags.contains(.option))
+                        }
+                        guard grabbed == true, viewport.scale > 0 else { return }
+                        drag.changed(
+                            Point(x: value.translation.width / viewport.scale, y: value.translation.height / viewport.scale))
+                    }
+                    .onEnded { _ in
+                        if grabbed == true { drag?.ended() }
+                        grabbed = nil
+                    },
+                isEnabled: drag != nil
+            )
             .onTapGesture { location in
                 guard let onTap, let point = viewport.toModel(Point(x: location.x, y: location.y)) else { return }
                 onTap(point)
@@ -38,6 +81,29 @@ struct PaneCanvas<Overlay: View>: View {
     private func viewport(_ size: CGSize) -> Viewport {
         Viewport(model: model(), viewWidth: size.width, viewHeight: size.height, inset: inset)
     }
+}
+
+/// ペインのドラッグの口。
+struct PaneDrag {
+    /// 始まり (ペインの点・写し・option を押しているか)。何かを掴んだら `true` を返す。
+    /// 掴んだなら、ここで `document.beginGesture` を呼ぶ。
+    var began: (_ viewPoint: Point, _ viewport: Viewport, _ option: Bool) -> Bool
+    /// 始まりからの差分 (モデルの空間)。
+    var changed: (_ delta: Point) -> Void
+    /// 終わり。ここで `document.endGesture` を呼ぶ。
+    var ended: () -> Void
+}
+
+/// 四角形のドラッグで掴んでいるもの。ペインが `@State` で持ち、描き直しをまたいで覚える。
+final class QuadGrab {
+    var surface: MappingConfig.LayerID?
+    /// 始まりの形。
+    var start: [Point] = []
+    var handle: QuadHandle = .inside
+    /// 隅を 1 つずつ動かすか (option)。
+    var free = false
+    /// 始まりのモデルの範囲。
+    var model = MappingConfig.Rect.unit
 }
 
 /// 目印を描く道具。
@@ -78,6 +144,19 @@ enum PaneDrawing {
             .lineLimit(1)
             .fixedSize()
     }
+
+    /// 隅や辺を掴む取っ手 (ペインの点の中心に置く小さな四角)。
+    static func handle(at point: Point, _ viewport: Viewport, filled: Bool) -> some View {
+        let view = viewport.toView(point)
+        return Rectangle()
+            .fill(filled ? AnyShapeStyle(Self.selected) : AnyShapeStyle(.black.opacity(0.6)))
+            .stroke(Self.selected, lineWidth: 1.5)
+            .frame(width: 8, height: 8)
+            .position(x: view.x, y: view.y)
+    }
+
+    /// 取っ手を掴める距離 (point)。
+    static let handleRadius = 8.0
 
     /// 札を置く位置 (モデルの点を、ペインの中の左上寄せの位置へ)。
     static func at(_ point: Point, _ viewport: Viewport) -> CGPoint {
