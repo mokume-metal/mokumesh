@@ -22,8 +22,13 @@ struct PaneCanvas<Overlay: View>: View {
     @ViewBuilder let overlay: (Viewport) -> Overlay
     var onTap: ((Point) -> Void)?
     private var drag: PaneDrag?
+    private var onHover: ((Point?) -> Void)?
+    /// ドラッグの間はモデルの範囲を始まりのまま保つか。
+    private var freezesModel = false
     /// ドラッグの途中か (`nil` は始まる前、`false` は何も掴めなかったドラッグ)。
     @State private var grabbed: Bool?
+    /// ドラッグの間に保っているモデルの範囲。
+    @State private var frozen = FrozenModel()
 
     init(
         hub: FrameHub, inset: Double = 16, model: @escaping () -> MappingConfig.Rect,
@@ -45,6 +50,22 @@ struct PaneCanvas<Overlay: View>: View {
         return copy
     }
 
+    /// ポインタの下のモデルの点 (ペインから出たら `nil`) を知らせる。右クリックの対象を決めるのに使う。
+    func hovering(_ onHover: @escaping (Point?) -> Void) -> Self {
+        var copy = self
+        copy.onHover = onHover
+        return copy
+    }
+
+    /// ドラッグの間、見せるモデルの範囲を始まりのまま保つ。編集で `model` が変わるペイン
+    /// (プロジェクタ配置: 矩形を動かすとステージの外形が変わる) で、差分と目印の写しが
+    /// ドラッグの途中で伸び縮みしないようにする。
+    func freezingModelWhileDragging() -> Self {
+        var copy = self
+        copy.freezesModel = true
+        return copy
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let viewport = viewport(geometry.size)
@@ -58,6 +79,7 @@ struct PaneCanvas<Overlay: View>: View {
                     .onChanged { value in
                         guard let drag else { return }
                         if grabbed == nil {
+                            if freezesModel { frozen.model = model() }
                             let start = Point(x: value.startLocation.x, y: value.startLocation.y)
                             grabbed = drag.began(start, viewport, NSEvent.modifierFlags.contains(.option))
                         }
@@ -68,9 +90,17 @@ struct PaneCanvas<Overlay: View>: View {
                     .onEnded { _ in
                         if grabbed == true { drag?.ended() }
                         grabbed = nil
+                        frozen.model = nil
                     },
                 isEnabled: drag != nil
             )
+            .onContinuousHover { phase in
+                guard let onHover else { return }
+                switch phase {
+                case .active(let location): onHover(viewport.toModel(Point(x: location.x, y: location.y)))
+                case .ended: onHover(nil)
+                }
+            }
             .onTapGesture { location in
                 guard let onTap, let point = viewport.toModel(Point(x: location.x, y: location.y)) else { return }
                 onTap(point)
@@ -79,8 +109,14 @@ struct PaneCanvas<Overlay: View>: View {
     }
 
     private func viewport(_ size: CGSize) -> Viewport {
-        Viewport(model: model(), viewWidth: size.width, viewHeight: size.height, inset: inset)
+        Viewport(model: frozen.model ?? model(), viewWidth: size.width, viewHeight: size.height, inset: inset)
     }
+}
+
+/// ドラッグの間に保つモデルの範囲。描き直しをまたぎ、Metal の描く閉包からも同じ値を読む。
+@Observable
+final class FrozenModel {
+    var model: MappingConfig.Rect?
 }
 
 /// ペインのドラッグの口。

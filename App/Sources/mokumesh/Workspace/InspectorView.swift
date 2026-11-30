@@ -117,19 +117,8 @@ private struct OutputInspector: View {
                 ) {
                     ForEach(OutputMode.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                Picker(
-                    "全画面の先",
-                    selection: Binding(
-                        get: { connected?.id ?? 0 },
-                        set: { id in
-                            if let display = session.displays.first(where: { $0.id == id }) {
-                                session.setDisplay(display, for: output.id)
-                            }
-                        })
-                ) {
-                    if connected == nil { Text("\(output.display.name) (見つからない)").tag(UInt32(0)) }
-                    ForEach(session.displays) { Text($0.name).tag($0.id) }
-                }
+                DisplayPicker(title: "全画面の先", session: session, output: output)
+                TestPatternToggle(session: session, output: output.id)
             }
             Section("プロジェクタ") {
                 ForEach(output.regions, id: \.id) { region in
@@ -152,9 +141,13 @@ private struct RegionInspector: View {
         Form {
             Section("プロジェクタ") {
                 CommitTextField(title: "名前", value: region.name) { session.renameRegion(region.id, to: $0) }
-                if let output { LabeledContent("表示装置", value: output.display.name) }
+                if let output {
+                    DisplayPicker(title: "表示装置", session: session, output: output)
+                    TestPatternToggle(session: session, output: output.id)
+                }
             }
             Section("受け持つ範囲 (ステージの画素)") { RectRows(rect: region.placement, digits: 0) }
+            OverlapSection(session: session, region: region.id)
             Section("表示装置の中の位置 (0〜1)") { RectRows(rect: region.rect, digits: 3) }
             Section("台形補正 (領域の中で 0〜1)") {
                 QuadRows(points: region.keystone, digits: 3)
@@ -163,6 +156,72 @@ private struct RegionInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 出力の表示装置を選ぶ。別の出力が使っている表示装置を選ぶと、2 つの出力で入れ替える。
+private struct DisplayPicker: View {
+    let title: String
+    let session: EditorSession
+    let output: MappingConfig.Output
+
+    var body: some View {
+        let connected = DisplayInfo.find(output.display, in: session.displays)
+        Picker(
+            title,
+            selection: Binding(
+                get: { connected?.id ?? 0 },
+                set: { id in
+                    if let display = session.displays.first(where: { $0.id == id }) {
+                        session.assignDisplay(display, to: output.id)
+                    }
+                })
+        ) {
+            if connected == nil { Text("\(output.display.name) (見つからない)").tag(UInt32(0)) }
+            ForEach(session.displays) { Text($0.name).tag($0.id) }
+        }
+    }
+}
+
+private struct TestPatternToggle: View {
+    let session: EditorSession
+    let output: MappingConfig.OutputID
+
+    var body: some View {
+        Toggle(
+            "テスト用の模様",
+            isOn: Binding(
+                get: { session.testPatterns.contains(output) }, set: { session.setTestPattern($0, for: output) }))
+    }
+}
+
+/// 隣のプロジェクタごとの、のりしろ (重なりの画素数)。値を決めると右 (下) の台から先をずらす。
+private struct OverlapSection: View {
+    let session: EditorSession
+    let region: MappingConfig.RegionID
+    private static let sideNames: [MappingConfig.Side: String] = [
+        .left: "左", .right: "右", .top: "上", .bottom: "下",
+    ]
+
+    var body: some View {
+        let config = session.document.config
+        let neighbors = config.neighbors(of: region)
+        Section("のりしろ (重なりの画素数)") {
+            if neighbors.isEmpty {
+                Text("辺を接した隣のプロジェクタがありません").foregroundStyle(.secondary)
+            }
+            ForEach(neighbors, id: \.region) { neighbor in
+                let name = config.region(neighbor.region)?.name ?? ""
+                CommitTextField(
+                    title: "\(Self.sideNames[neighbor.side] ?? "") · \(name)",
+                    value: String(Int(neighbor.overlap.rounded()))
+                ) { text in
+                    guard let value = Double(text.trimmingCharacters(in: .whitespaces)) else { return }
+                    session.setOverlap(value, between: region, and: neighbor.region)
+                }
+                .monospacedDigit()
+            }
+        }
     }
 }
 
