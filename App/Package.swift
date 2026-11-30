@@ -29,7 +29,7 @@ let package = Package(
     dependencies: [
         .package(path: ".."),
         // 計測のための送り手 (Examples/LatencyBench) だけが使う
-        .package(url: "https://github.com/mokume-metal/mokume.git", .upToNextMinor(from: "0.42.0")),
+        .package(url: "https://github.com/mokume-metal/mokume.git", .upToNextMinor(from: "0.53.0")),
     ],
     targets: [
         .binaryTarget(
@@ -63,6 +63,7 @@ let package = Package(
                 .product(name: "MokumeshLink", package: root),
                 .product(name: "MokumeshSender", package: root),
                 .product(name: "mokume", package: "mokume"),
+                .product(name: "MokumeHost", package: "mokume"),
                 "Syphon",
             ],
             path: "Examples/LatencyBench",

@@ -3,6 +3,7 @@
 
 import Foundation
 import Metal
+import MokumeHost
 import MokumeshLink
 import MokumeshSender
 import Syphon
@@ -71,7 +72,7 @@ struct SyphonBenchPlugin: Plugin {
 final class BenchSketch: Sketch {
     nonisolated(unsafe) static var declared: [any Plugin] = []
     var plugins: [any Plugin] { Self.declared }
-    var settings: SketchSettings { SketchSettings(width: 1920, height: 1080, title: "latency bench") }
+    static var settings: SketchSettings { SketchSettings(width: 1920, height: 1080, title: "latency bench") }
 
     func draw() {
         let drawn = HostTime.now()
@@ -96,24 +97,24 @@ let mokumesh = MokumeshPlugin(sending: "bench")
 let syphon = SyphonBenchPlugin()
 BenchSketch.declared = [mokumesh, syphon]
 
-let runtime: SketchRuntime
+// 抜けるときに差込口を閉じる (統計はその後に読む)
 do {
-    runtime = try SketchRuntime(sketch: BenchSketch(), gpu: try RenderDevice())
+    try HeadlessRun.with(BenchSketch()) { runtime in
+        print("1920×1080・60fps で \(Int(seconds)) 秒送ります (専用: bench / Syphon: LatencyBench)")
+        let interval = 1.0 / 60
+        var next = Date()
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            do { try runtime.advance() } catch { print("描けなかった: \(error)") }
+            next = next.addingTimeInterval(interval)
+            // Syphon の公示は run loop で配られるので、待つ間も回す
+            RunLoop.current.run(until: next)
+        }
+    }
 } catch {
     print("スケッチを起こせなかった: \(error)")
     exit(1)
 }
-print("1920×1080・60fps で \(Int(seconds)) 秒送ります (専用: bench / Syphon: LatencyBench)")
-let interval = 1.0 / 60
-var next = Date()
-let deadline = Date().addingTimeInterval(seconds)
-while Date() < deadline {
-    do { try runtime.advance() } catch { print("描けなかった: \(error)") }
-    next = next.addingTimeInterval(interval)
-    // Syphon の公示は run loop で配られるので、待つ間も回す
-    RunLoop.current.run(until: next)
-}
-runtime.closePlugins()
 
 let link = mokumesh.statistics
 let syphonGPU = syphon.outlet.gpu

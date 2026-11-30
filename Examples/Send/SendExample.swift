@@ -13,7 +13,7 @@ final class SendExample: Sketch {
     let mokumesh = MokumeshPlugin(sending: "main")
     var plugins: [any Plugin] { [mokumesh] }
 
-    var settings: SketchSettings {
+    static var settings: SketchSettings {
         SketchSettings(width: 1280, height: 720, title: "mokumesh send example")
     }
 
