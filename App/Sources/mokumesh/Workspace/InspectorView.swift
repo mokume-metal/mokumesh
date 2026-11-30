@@ -34,7 +34,7 @@ struct InspectorView: View {
                 if session.selection.isEmpty {
                     PanePlaceholder(
                         title: "何も選んでいません", systemImage: "sidebar.right",
-                        description: "階層かペインで面・出力・映像を選ぶと、ここに数値が出ます。")
+                        description: "階層かペインで面・マスク・出力・映像を選ぶと、ここに数値が出ます。")
                 } else {
                     PanePlaceholder(
                         title: "\(session.selection.items.count) 項目を選んでいます",
@@ -80,9 +80,22 @@ private struct LayerInspector: View {
                 Section("置く先 (ステージの画素)") { QuadRows(points: surface.corners, digits: 1) }
             }
             if let mask = layer.mask {
-                Section("形") {
-                    LabeledContent("頂点", value: "\(mask.points.count)")
-                    LabeledContent("反転", value: mask.inverted ? "内側を覆う" : "外側を覆う")
+                Section {
+                    Picker(
+                        "覆う側",
+                        selection: Binding(get: { mask.inverted }, set: { session.setMaskInverted(mask.id, $0) })
+                    ) {
+                        Text("外側").tag(false)
+                        Text("内側").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("マスク")
+                } footer: {
+                    Text("自分より下の層を、覆う側で黒くします。上の層は覆いません。")
+                }
+                Section("頂点 (ステージの画素)") {
+                    PointRows(points: mask.points, digits: 1)
                 }
             }
         }
@@ -220,6 +233,21 @@ private struct CommitTextField: View {
         guard draft != value else { return }
         commit(draft)
         draft = value
+    }
+}
+
+/// 番号を振った点の並び (マスクの頂点)。
+private struct PointRows: View {
+    let points: [Point]
+    let digits: Int
+
+    var body: some View {
+        ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+            LabeledContent("\(index + 1)") {
+                Text("\(point.x, format: .number.precision(.fractionLength(digits)))  \(point.y, format: .number.precision(.fractionLength(digits)))")
+                    .monospacedDigit()
+            }
+        }
     }
 }
 

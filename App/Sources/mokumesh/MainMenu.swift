@@ -38,6 +38,7 @@ enum MainMenu {
             item("すべてを選択", #selector(NSText.selectAll(_:)), "a"),
             .separator(),
             item("面を足す", #selector(WorkspaceWindowController.addSurface(_:)), "n", [.command, .shift]),
+            item("マスクを足す", #selector(WorkspaceWindowController.addMask(_:)), "m", [.command, .shift]),
             // 素の ⌫ は文字の入力に要るので、⌘⌫ にする (階層では素の ⌫ も効く)
             item("消す", #selector(NSText.delete(_:)), "\u{8}"),
         ]))

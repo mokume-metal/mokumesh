@@ -87,18 +87,36 @@ struct ViewportTests {
         #expect(viewport.nearest(points, to: Point(x: 50, y: 50), within: 10) == nil)
     }
 
-    @Test("ステージの点にある一番上の見えている面を選ぶ")
-    func topmost_surface() {
+    @Test("ステージの点にある一番上の見えている層を選ぶ。マスクは形の内側で当たる")
+    func topmost_layer() {
         var hidden = MappingConfig.Surface(id: .init("hidden"), name: "h", covering: .init(x: 0, y: 0, width: 50, height: 50))
         hidden.visible = false
+        // 外側を覆うマスクでも、掴む所は形の内側
+        let mask = MappingConfig.Mask(
+            id: .init("mask"), name: "m", points: [Point(x: 0, y: 80), Point(x: 40, y: 80), Point(x: 0, y: 120)])
         let config = MappingConfig(layers: [
             .surface(.init(id: .init("below"), name: "b", covering: .init(x: 0, y: 0, width: 100, height: 100))),
             .surface(.init(id: .init("above"), name: "a", covering: .init(x: 50, y: 50, width: 100, height: 100))),
             .surface(hidden),
+            .mask(mask),
         ])
-        #expect(HitTest.topmostSurface(at: Point(x: 75, y: 75), in: config) == .init("above"))
-        #expect(HitTest.topmostSurface(at: Point(x: 25, y: 25), in: config) == .init("below"))
-        #expect(HitTest.topmostSurface(at: Point(x: 200, y: 200), in: config) == nil)
+        #expect(HitTest.topmostLayer(at: Point(x: 75, y: 75), in: config) == .init("above"))
+        #expect(HitTest.topmostLayer(at: Point(x: 25, y: 25), in: config) == .init("below"))
+        #expect(HitTest.topmostLayer(at: Point(x: 5, y: 90), in: config) == .init("mask"))
+        #expect(HitTest.topmostLayer(at: Point(x: 200, y: 200), in: config) == nil)
+    }
+
+    @Test("多角形の一番近い辺と、辺の上の点を返す")
+    func nearest_edge() throws {
+        let viewport = Viewport(model: .init(x: 0, y: 0, width: 100, height: 100), viewWidth: 100, viewHeight: 100)
+        let triangle = [Point(x: 0, y: 0), Point(x: 100, y: 0), Point(x: 0, y: 100)]
+        let top = try #require(HitTest.nearestEdge(triangle, to: Point(x: 30, y: 4), viewport: viewport, within: 8))
+        #expect(top.index == 0)
+        #expect(top.point == Point(x: 30, y: 0))
+        // 閉じる辺 (最後の頂点から最初へ)
+        let left = try #require(HitTest.nearestEdge(triangle, to: Point(x: 3, y: 60), viewport: viewport, within: 8))
+        #expect(left.index == 2)
+        #expect(HitTest.nearestEdge(triangle, to: Point(x: 30, y: 30), viewport: viewport, within: 8) == nil)
     }
 
     @Test("ステージの外形は、領域が無ければ面の外接矩形、何も無ければ 1920×1080")

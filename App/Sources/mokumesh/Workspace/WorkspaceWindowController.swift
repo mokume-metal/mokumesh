@@ -100,6 +100,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         session.addSurface()
     }
 
+    @objc func addMask(_ sender: Any?) {
+        session.addMask()
+    }
+
     @objc func delete(_ sender: Any?) {
         session.deleteSelection()
     }
@@ -170,7 +174,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             let item = NSMenuToolbarItem(itemIdentifier: identifier)
             item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "足す")
             item.label = "足す"
-            item.toolTip = "面か出力を足す"
+            item.toolTip = "面・マスク・出力を足す"
             item.showsIndicator = true
             let menu = NSMenu()
             menu.delegate = self
@@ -178,7 +182,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return item
         case ToolbarID.delete:
             return button(
-                identifier, symbol: "trash", label: "消す", tip: "選んだ面か出力を消す", action: #selector(delete(_:)))
+                identifier, symbol: "trash", label: "消す", tip: "選んだ面・マスク・出力を消す", action: #selector(delete(_:)))
         case ToolbarID.keystone:
             // 入り切りの状態を見せるため、押したままになるボタンを置く
             let item = button(
@@ -221,6 +225,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.addItem(withTitle: "面を足す", action: #selector(addSurface(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "マスクを足す", action: #selector(addMask(_:)), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "出力を足す"))
         for display in session.displays {

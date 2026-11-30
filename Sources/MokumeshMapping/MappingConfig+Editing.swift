@@ -97,6 +97,15 @@ extension MappingConfig {
         return true
     }
 
+    /// マスクを 1 つ書き換える。見つからない・マスクでなければ `false`。
+    @discardableResult
+    public mutating func updateMask(_ id: LayerID, _ body: (inout Mask) -> Void) -> Bool {
+        guard let index = layerIndex(id), case .mask(var mask) = layers[index] else { return false }
+        body(&mask)
+        layers[index] = .mask(mask)
+        return true
+    }
+
     /// 層の名前を変える。前後の空白を落とし、空になる名前は採らない。
     @discardableResult
     public mutating func renameLayer(_ id: LayerID, to name: String) -> Bool {

@@ -12,7 +12,9 @@ import simd
 ///
 /// 面ごとに領域の矩形をそのまま覆う四角形を描き、断片ごとに「領域 → 受け持つ範囲 → 面 →
 /// 切り取り」の射影変換で絵の座標を求めて取る (`MappingConfig.mapping`)。受け持つ範囲の外と
-/// 面の外は描かず、下の層を残す。層は並びの順に重ねる (乗算済みの over)。`bgra8Unorm_srgb` の drawable へ線形の値で書く
+/// 面の外は描かず、下の層を残す。層は並びの順に重ねる (乗算済みの over)。
+/// マスクは、覆うところ (多角形の外、反転なら内) を不透明の黒で塗る。over なので下に描いたものだけが
+/// 隠れ、上の層はその上に重なる (`MappingConfig.layerShown(atRegion:in:)` と同じ結果)。`bgra8Unorm_srgb` の drawable へ線形の値で書く
 /// (層の色空間は Display P3)。
 ///
 /// | 来た道 | 読み方 | alpha |
@@ -26,20 +28,35 @@ final class Renderer {
     let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pipeline: any MTLRenderPipelineState
+    private let maskPipeline: any MTLRenderPipelineState
     private let sampler: any MTLSamplerState
     /// 面を包んだ texture。面の識別子で引く。面の組が替わると古いものは使われなくなるので、
     /// 溜まりすぎたら捨てる。
     private var textures: [IOSurfaceID: any MTLTexture] = [:]
 
-    struct Uniforms {
-        var regionToPlacement: simd_float3x3
-        var regionToSurface: simd_float3x3
-        var surfaceToInput: simd_float3x3
+    /// 頂点: 領域を drawable のどこに置くか。
+    struct RegionFrame {
         var regionOrigin: SIMD2<Float>
         var regionSize: SIMD2<Float>
         var drawableSize: SIMD2<Float>
+    }
+
+    /// 面の断片。
+    struct SurfaceUniforms {
+        var regionToPlacement: simd_float3x3
+        var regionToSurface: simd_float3x3
+        var surfaceToInput: simd_float3x3
         /// 1: 断片で sRGB の曲線を外す / 2: 乗算済み
         var flags: UInt32
+    }
+
+    /// マスクの断片。頂点 (ステージの画素) は buffer(1) に並べる。
+    struct MaskUniforms {
+        var regionToPlacement: simd_float3x3
+        var regionToStage: simd_float3x3
+        var pointCount: UInt32
+        /// 1: 内側を覆う
+        var inverted: UInt32
     }
 
     init?() {
@@ -51,18 +68,22 @@ final class Renderer {
         queue.label = "mokumesh.present"
         do {
             let library = try device.makeLibrary(source: Self.shaderSource, options: nil)
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.vertexFunction = library.makeFunction(name: "mapVertex")
-            descriptor.fragmentFunction = library.makeFunction(name: "mapFragment")
-            descriptor.colorAttachments[0].pixelFormat = Self.drawablePixelFormat
-            // 断片は乗算済みの色を返すので、over は (1, 1 − α)
-            let blend = descriptor.colorAttachments[0]!
-            blend.isBlendingEnabled = true
-            blend.sourceRGBBlendFactor = .one
-            blend.sourceAlphaBlendFactor = .one
-            blend.destinationRGBBlendFactor = .oneMinusSourceAlpha
-            blend.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+            func makePipeline(fragment: String) throws -> any MTLRenderPipelineState {
+                let descriptor = MTLRenderPipelineDescriptor()
+                descriptor.vertexFunction = library.makeFunction(name: "mapVertex")
+                descriptor.fragmentFunction = library.makeFunction(name: fragment)
+                descriptor.colorAttachments[0].pixelFormat = Self.drawablePixelFormat
+                // 断片は乗算済みの色を返すので、over は (1, 1 − α)
+                let blend = descriptor.colorAttachments[0]!
+                blend.isBlendingEnabled = true
+                blend.sourceRGBBlendFactor = .one
+                blend.sourceAlphaBlendFactor = .one
+                blend.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                blend.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                return try device.makeRenderPipelineState(descriptor: descriptor)
+            }
+            pipeline = try makePipeline(fragment: "mapFragment")
+            maskPipeline = try makePipeline(fragment: "maskFragment")
         } catch {
             return nil
         }
@@ -76,8 +97,6 @@ final class Renderer {
     }
 
     /// 1 枚の drawable に、領域を全部描く。`frames` は映像の名前で引く。
-    ///
-    /// マスクの層はまだ描かない (#25)。
     ///
     /// 描いた絵 (`SourceFrame`) は投入が終わるまで持ち続ける — 持っている間は受け手が面を
     /// 送り手へ返さないので、GPU が読んでいる途中に上書きされない。
@@ -96,25 +115,50 @@ final class Renderer {
         let drawableSize = SIMD2(Float(drawable.texture.width), Float(drawable.texture.height))
         var used: [SourceFrame] = []
 
-        encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentSamplerState(sampler, index: 0)
         for region in regions {
-            for case .surface(let surface) in layers where surface.visible {
-                guard let frame = frames[surface.stream],
-                    let mapping = MappingConfig.mapping(surface: surface, region: region)
-                else { continue }
-                if !used.contains(where: { $0 === frame }) { used.append(frame) }
-                var uniforms = Uniforms(
-                    regionToPlacement: Self.float(mapping.regionToPlacement),
-                    regionToSurface: Self.float(mapping.regionToSurface),
-                    surfaceToInput: Self.float(mapping.surfaceToInput),
-                    regionOrigin: SIMD2(Float(region.rect.x), Float(region.rect.y)) * drawableSize,
-                    regionSize: SIMD2(Float(region.rect.width), Float(region.rect.height)) * drawableSize,
-                    drawableSize: drawableSize,
-                    flags: (frame.decodesInShader ? 1 : 0) | (frame.premultiplied ? 2 : 0))
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
-                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
-                encoder.setFragmentTexture(frame.texture, index: 0)
+            var placement = RegionFrame(
+                regionOrigin: SIMD2(Float(region.rect.x), Float(region.rect.y)) * drawableSize,
+                regionSize: SIMD2(Float(region.rect.width), Float(region.rect.height)) * drawableSize,
+                drawableSize: drawableSize)
+            encoder.setVertexBytes(&placement, length: MemoryLayout<RegionFrame>.stride, index: 0)
+            for layer in layers {
+                switch layer {
+                case .surface(let surface):
+                    guard surface.visible, let frame = frames[surface.stream],
+                        let mapping = MappingConfig.mapping(surface: surface, region: region)
+                    else { continue }
+                    if !used.contains(where: { $0 === frame }) { used.append(frame) }
+                    var uniforms = SurfaceUniforms(
+                        regionToPlacement: Self.float(mapping.regionToPlacement),
+                        regionToSurface: Self.float(mapping.regionToSurface),
+                        surfaceToInput: Self.float(mapping.surfaceToInput),
+                        flags: (frame.decodesInShader ? 1 : 0) | (frame.premultiplied ? 2 : 0))
+                    encoder.setRenderPipelineState(pipeline)
+                    encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SurfaceUniforms>.stride, index: 0)
+                    encoder.setFragmentTexture(frame.texture, index: 0)
+                case .mask(let mask):
+                    guard mask.visible, mask.points.count >= MappingConfig.Mask.minimumPointCount,
+                        let mapping = MappingConfig.mapping(mask: mask, region: region)
+                    else { continue }
+                    var uniforms = MaskUniforms(
+                        regionToPlacement: Self.float(mapping.regionToPlacement),
+                        regionToStage: Self.float(mapping.regionToStage),
+                        pointCount: UInt32(mask.points.count), inverted: mask.inverted ? 1 : 0)
+                    encoder.setRenderPipelineState(maskPipeline)
+                    encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MaskUniforms>.stride, index: 0)
+                    // ステージの画素は float でも 1 画素の内に収まる (16M 画素まで)
+                    var points = mask.points.map { SIMD2<Float>(Float($0.x), Float($0.y)) }
+                    let length = MemoryLayout<SIMD2<Float>>.stride * points.count
+                    // setFragmentBytes は 4 KB まで
+                    if length <= 4096 {
+                        encoder.setFragmentBytes(&points, length: length, index: 1)
+                    } else if let buffer = device.makeBuffer(bytes: &points, length: length) {
+                        encoder.setFragmentBuffer(buffer, offset: 0, index: 1)
+                    } else {
+                        continue
+                    }
+                }
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             }
         }
@@ -158,14 +202,24 @@ final class Renderer {
         #include <metal_stdlib>
         using namespace metal;
 
-        struct Uniforms {
-            float3x3 regionToPlacement;
-            float3x3 regionToSurface;
-            float3x3 surfaceToInput;
+        struct RegionFrame {
             float2 regionOrigin;
             float2 regionSize;
             float2 drawableSize;
+        };
+
+        struct SurfaceUniforms {
+            float3x3 regionToPlacement;
+            float3x3 regionToSurface;
+            float3x3 surfaceToInput;
             uint flags;
+        };
+
+        struct MaskUniforms {
+            float3x3 regionToPlacement;
+            float3x3 regionToStage;
+            uint pointCount;
+            uint inverted;
         };
 
         static float3 decodeSRGB(float3 c) {
@@ -177,7 +231,7 @@ final class Renderer {
             float2 region;
         };
 
-        vertex Varyings mapVertex(uint id [[vertex_id]], constant Uniforms &u [[buffer(0)]]) {
+        vertex Varyings mapVertex(uint id [[vertex_id]], constant RegionFrame &u [[buffer(0)]]) {
             const float2 corners[4] = { float2(0, 0), float2(1, 0), float2(0, 1), float2(1, 1) };
             float2 corner = corners[id];
             float2 pixel = u.regionOrigin + corner * u.regionSize;
@@ -196,7 +250,7 @@ final class Renderer {
         }
 
         fragment float4 mapFragment(
-            Varyings in [[stage_in]], constant Uniforms &u [[buffer(0)]],
+            Varyings in [[stage_in]], constant SurfaceUniforms &u [[buffer(0)]],
             texture2d<float> picture [[texture(0)]], sampler linear [[sampler(0)]]) {
             float2 placement, surface;
             // 受け持つ範囲の外と、面の外は描かない (下の層を残す)
@@ -207,6 +261,33 @@ final class Renderer {
             if (u.flags & 1) color.rgb = decodeSRGB(color.rgb);
             float3 over = (u.flags & 2) ? color.rgb : color.rgb * color.a;
             return float4(over, color.a);
+        }
+
+        // 多角形の内側か (偶奇の規則)。Polygon.contains (MokumeshMapping) と同じ
+        static bool insidePolygon(constant float2 *points, uint count, float2 p) {
+            bool inside = false;
+            float2 previous = points[count - 1];
+            for (uint i = 0; i < count; i++) {
+                float2 current = points[i];
+                if ((current.y > p.y) != (previous.y > p.y)) {
+                    float x = (previous.x - current.x) * (p.y - current.y) / (previous.y - current.y) + current.x;
+                    if (p.x < x) inside = !inside;
+                }
+                previous = current;
+            }
+            return inside;
+        }
+
+        // 覆うところを不透明の黒で塗る。over なので下に描いたものだけが隠れる
+        fragment float4 maskFragment(
+            Varyings in [[stage_in]], constant MaskUniforms &u [[buffer(0)]],
+            constant float2 *points [[buffer(1)]]) {
+            float2 placement;
+            if (!project(u.regionToPlacement, in.region, placement)) discard_fragment();
+            float3 stage = u.regionToStage * float3(in.region, 1);
+            bool inside = insidePolygon(points, u.pointCount, stage.xy / stage.z);
+            if (inside != (u.inverted != 0)) discard_fragment();
+            return float4(0, 0, 0, 1);
         }
         """
 }
