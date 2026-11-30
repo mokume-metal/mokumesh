@@ -34,7 +34,7 @@ final class Measurement: @unchecked Sendable {
         guard presentedTime > 0 else { return }  // 提示されずに捨てられた drawable
         var report: String?
         lock.lock()
-        for frame in frames {
+        for frame in frames where frame.origin != .generated {
             guard counted.insert("\(frame.origin)-\(frame.arrivedHostTime)").inserted else { continue }
             guard let drawn = frame.drawnHostTime else {
                 rejected += 1

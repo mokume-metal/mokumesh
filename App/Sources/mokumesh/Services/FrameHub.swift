@@ -19,6 +19,8 @@ import QuartzCore
 final class FrameHub {
     let renderer: Renderer?
     private lazy var syphon: SyphonSources? = renderer.map { SyphonSources(device: $0.device) }
+    /// テスト用の模様の絵。
+    private lazy var patterns: TestPatternTextures? = renderer.map { TestPatternTextures(device: $0.device) }
     private(set) var receiver: LinkReceiver?
     /// 受け手を起こせなかったときの訳。
     private(set) var receiverError: String?
@@ -82,6 +84,13 @@ final class FrameHub {
 
     /// 描く前に呼ぶ。`time` (表示の時刻) が前に取り込んだ時刻と同じ更新の中なら、取り込まずに
     /// 前の 1 枚を返す。
+    /// 描く場面が使う映像の絵。届いた映像に、場面が使うテスト用の模様の絵を混ぜる。
+    func framesForDrawing(at time: CFTimeInterval, patterns specs: [String: TestPattern.Spec]) -> [String: SourceFrame] {
+        let frames = framesForDrawing(at: time)
+        guard !specs.isEmpty, let patterns else { return frames }
+        return frames.merging(patterns.frames(for: specs)) { _, pattern in pattern }
+    }
+
     func framesForDrawing(at time: CFTimeInterval) -> [String: SourceFrame] {
         // 同じ表示の更新で起きた描く場所どうしは、ほぼ同じ時刻を持つ。120Hz でも 1 更新は 8ms ある
         if time - lastPull > 0.002 || time < lastPull {

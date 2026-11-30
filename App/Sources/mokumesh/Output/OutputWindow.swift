@@ -93,7 +93,8 @@ private final class OutputContentView: NSView {
         canvas.scene = { [weak self] _ in
             guard let self, let output = context.document.config.output(outputID) else { return nil }
             self.refreshOverlayIfNeeded()
-            return RenderScene(regions: output.regions, layers: context.document.config.layers)
+            let content = context.session.content(for: output)
+            return RenderScene(regions: output.regions, layers: content.layers, patterns: content.patterns)
         }
     }
 

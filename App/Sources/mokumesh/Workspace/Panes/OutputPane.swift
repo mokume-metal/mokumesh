@@ -94,8 +94,12 @@ struct OutputPane: View {
                 session.document.config.output(id).map { PaneScenes.outputModel($0, displays: session.displays) }
                     ?? .unit
             },
-            scene: { [document = session.document] viewport in
-                document.config.output(id).map { PaneScenes.output($0, layers: document.config.layers, viewport: viewport) }
+            scene: { [session = session] viewport in
+                session.document.config.output(id).map { output in
+                    let content = session.content(for: output)
+                    return PaneScenes.output(
+                        output, layers: content.layers, patterns: content.patterns, viewport: viewport)
+                }
             }
         ) { viewport in
             ZStack(alignment: .topLeading) {
