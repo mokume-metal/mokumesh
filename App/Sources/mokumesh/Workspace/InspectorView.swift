@@ -283,7 +283,9 @@ private struct CommitTextField: View {
         TextField(title, text: $draft)
             .focused($focused)
             .onAppear { draft = value }
-            .onChange(of: value) { _, new in if !focused { draft = new } }
+            // 値が変わったら (確定した直後も) 欄を値に揃える。揃えないと確定前の値が欄に残り、
+            // 欄から離れたときにその古い値を送り直して、確定した値を戻してしまう
+            .onChange(of: value) { _, new in draft = new }
             .onSubmit { send() }
             .onChange(of: focused) { _, now in if !now { send() } }
     }
