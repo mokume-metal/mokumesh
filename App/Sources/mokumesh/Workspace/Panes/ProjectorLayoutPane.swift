@@ -55,7 +55,9 @@ struct ProjectorLayoutPane: View {
         }
         .overlay {
             if config.outputs.isEmpty {
-                PanePlaceholder(text: "プロジェクタがまだありません。\n階層の ＋ から出力を足してください。")
+                PanePlaceholder(
+                    title: "プロジェクタがありません", systemImage: "videoprojector",
+                    description: "ツールバーの ＋ から出力を足してください。")
             }
         }
     }

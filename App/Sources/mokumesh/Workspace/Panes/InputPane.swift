@@ -20,7 +20,9 @@ struct InputPane: View {
         if let stream = session.inputStream {
             canvas(stream: stream)
         } else {
-            PanePlaceholder(text: "映像がまだ届いていません。\n送り手 (mokume のスケッチや Syphon の送り手) を起こしてください。")
+            PanePlaceholder(
+                title: "映像が届いていません", systemImage: "film.stack",
+                description: "送り手 (mokume のスケッチや Syphon の送り手) を起こしてください。")
         }
     }
 

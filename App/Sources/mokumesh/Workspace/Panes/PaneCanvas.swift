@@ -136,10 +136,10 @@ enum PaneDrawing {
     /// 目印に添える名前の札。
     static func tag(_ text: String, selected: Bool) -> some View {
         Text(text)
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .background(selected ? AnyShapeStyle(Self.selected) : AnyShapeStyle(.black.opacity(0.6)), in: .rect(cornerRadius: 3))
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(selected ? AnyShapeStyle(Self.selected) : AnyShapeStyle(.black.opacity(0.55)), in: .capsule)
             .foregroundStyle(.white)
             .lineLimit(1)
             .fixedSize()
@@ -167,14 +167,16 @@ enum PaneDrawing {
 
 /// ペインに何も描くものが無いときの案内。
 struct PanePlaceholder: View {
-    let text: String
+    let title: String
+    let systemImage: String
+    var description: String?
 
     var body: some View {
-        Text(text)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ContentUnavailableView {
+            Label(title, systemImage: systemImage)
+        } description: {
+            if let description { Text(description) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
