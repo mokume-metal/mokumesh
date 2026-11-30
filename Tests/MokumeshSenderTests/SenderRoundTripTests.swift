@@ -3,6 +3,7 @@
 
 import Foundation
 import IOSurface
+import MokumeHost
 import MokumeshLink
 import Testing
 import mokume
@@ -23,7 +24,7 @@ struct SenderRoundTripTests {
 
     /// 一面を 1 色で塗り、円を 1 つ描くスケッチ。**受けた絵と突き合わせる相手**になる。
     final class FlatSketch: Sketch {
-        var settings: SketchSettings {
+        static var settings: SketchSettings {
             SketchSettings(width: 64, height: 48, title: "mokumesh round trip")
         }
         var plugins: [any Plugin] { Self.declared }
@@ -39,7 +40,7 @@ struct SenderRoundTripTests {
     /// 受け手に 1 枚届くまでフレームを進める。**回数ではなく、届いたことで待つ**
     /// (出口へ絵が渡るのは描いてから 1〜2 フレーム後で、その数は mokume の都合で動く)。
     private func advanceUntilArrived(
-        _ runtime: SketchRuntime, _ receiver: LinkReceiver, upTo limit: Int = 120
+        _ runtime: HeadlessRun, _ receiver: LinkReceiver, upTo limit: Int = 120
     ) throws -> LinkFrame? {
         for _ in 0..<limit {
             try runtime.advance()
@@ -76,12 +77,12 @@ struct SenderRoundTripTests {
         FlatSketch.declared = [MokumeshPlugin(sending: "main", channel: channel)]
         defer { FlatSketch.declared = [] }
 
-        let runtime = try SketchRuntime(sketch: FlatSketch(), gpu: try RenderDevice())
-        defer { runtime.closePlugins() }
-
-        let frame = try #require(try advanceUntilArrived(runtime, receiver), "120 フレーム進めても届かない")
+        // 抜けるときに差込口を閉じる
+        let (frame, expected) = try HeadlessRun.with(FlatSketch()) { runtime in
+            let frame = try #require(try advanceUntilArrived(runtime, receiver), "120 フレーム進めても届かない")
+            return (frame, try runtime.displayImage())
+        }
         defer { frame.release() }
-        let expected = try runtime.target.encodeForDisplay()
 
         #expect(frame.width == expected.width)
         #expect(frame.height == expected.height)
@@ -103,9 +104,7 @@ struct SenderRoundTripTests {
         FlatSketch.declared = [plugin]
         defer { FlatSketch.declared = [] }
 
-        let runtime = try SketchRuntime(sketch: FlatSketch(), gpu: try RenderDevice())
-        defer { runtime.closePlugins() }
-
+        let runtime = try HeadlessRun(FlatSketch())
         var numbers: [Int] = []
         for _ in 0..<300 {
             try runtime.advance()
