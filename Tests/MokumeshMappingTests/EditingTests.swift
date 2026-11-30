@@ -170,3 +170,121 @@ struct EditingTests {
         #expect(edited.streamsInUse == ["main", "syphon:App/x"])
     }
 }
+
+@Suite("プロジェクタの配置")
+struct PlacementEditingTests {
+    private typealias Rect = MappingConfig.Rect
+
+    /// `placements` の範囲を受け持つ領域を 1 つずつ持つ出力を並べた設定。領域の ID は `r0`・`r1`…
+    private func config(_ placements: [Rect]) -> MappingConfig {
+        MappingConfig(
+            outputs: placements.enumerated().map { index, placement in
+                MappingConfig.Output(
+                    id: .init("o\(index)"), display: .init(name: "PJ \(index)", id: UInt32(index + 1)),
+                    regions: [.init(id: .init("r\(index)"), name: "r\(index)", placement: placement)])
+            })
+    }
+
+    private func placement(_ config: MappingConfig, _ id: String) -> Rect? {
+        config.region(.init(id))?.placement
+    }
+
+    @Test("1920 幅の 2 台を左右に並べ 200 画素重ねると、ステージの幅は 3640 になる")
+    func overlap_two_projectors() throws {
+        var edited = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 1920, y: 0, width: 1920, height: 1080),
+        ])
+        let set = edited.setOverlap(200, between: .init("r0"), and: .init("r1"))
+        #expect(set)
+        #expect(edited.stageBounds?.width == 3640)
+        #expect(placement(edited, "r1")?.x == 1720)
+        #expect(edited.neighbors(of: .init("r0")) == [.init(region: .init("r1"), side: .right, overlap: 200)])
+    }
+
+    @Test("のりしろは右の台より先の台もまとめてずらし、左から決めても同じになる")
+    func overlap_shifts_the_rest_of_the_row() {
+        var edited = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 1920, y: 0, width: 1920, height: 1080),
+            .init(x: 3840, y: 0, width: 1920, height: 1080),
+        ])
+        // r1 から見て左の r0 との重なりを決める: 動くのは右の r1 と、その先の r2
+        edited.setOverlap(100, between: .init("r1"), and: .init("r0"))
+        #expect(placement(edited, "r0")?.x == 0)
+        #expect(placement(edited, "r1")?.x == 1820)
+        #expect(placement(edited, "r2")?.x == 3740)
+        #expect(edited.neighbors(of: .init("r1")).contains(.init(region: .init("r2"), side: .right, overlap: 0)))
+    }
+
+    @Test("上下に並べた台ののりしろ")
+    func vertical_overlap() {
+        var edited = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 0, y: 1080, width: 1920, height: 1080),
+        ])
+        edited.setOverlap(80, between: .init("r0"), and: .init("r1"))
+        #expect(placement(edited, "r1")?.y == 1000)
+        #expect(edited.stageBounds?.height == 2080)
+    }
+
+    @Test(
+        "負・幅以上ののりしろ、隣でない台、無い ID は何もしない",
+        arguments: [
+            (-1.0, "r1"), (1920, "r1"), (.infinity, "r1"), (10, "r2"), (10, "zz"),
+        ])
+    func invalid_overlap_is_noop(overlap: Double, neighbor: String) {
+        let original = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 1920, y: 0, width: 1920, height: 1080),
+            .init(x: 0, y: 3000, width: 1920, height: 1080),
+        ])
+        var edited = original
+        let set = edited.setOverlap(overlap, between: .init("r0"), and: .init(neighbor))
+        #expect(!set)
+        #expect(edited == original)
+    }
+
+    @Test("のりしろの境界: 幅のすぐ手前までは決められる")
+    func overlap_just_below_width() {
+        var edited = config([
+            .init(x: 0, y: 0, width: 1280, height: 800), .init(x: 1280, y: 0, width: 1920, height: 1080),
+        ])
+        let set = edited.setOverlap(1279, between: .init("r0"), and: .init("r1"))
+        #expect(set)
+        #expect(placement(edited, "r1")?.x == 1)
+    }
+
+    @Test("離れている台・丸ごと含む台は隣にしない")
+    func neighbors_require_touching_edges() {
+        let edited = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 1921, y: 0, width: 1920, height: 1080),
+            .init(x: 100, y: 100, width: 100, height: 100),
+        ])
+        #expect(edited.neighbors(of: .init("r0")).isEmpty)
+    }
+
+    @Test("入れ替えは位置だけを入れ替え、大きさは保つ")
+    func swap_placements() {
+        var edited = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 1920, y: 0, width: 1280, height: 800),
+        ])
+        let swapped = edited.swapPlacements(.init("r0"), .init("r1"))
+        #expect(swapped)
+        #expect(placement(edited, "r0") == .init(x: 1920, y: 0, width: 1920, height: 1080))
+        #expect(placement(edited, "r1") == .init(x: 0, y: 0, width: 1280, height: 800))
+        let withItself = edited.swapPlacements(.init("r0"), .init("r0"))
+        let withUnknown = edited.swapPlacements(.init("r0"), .init("zz"))
+        #expect(!withItself && !withUnknown)
+    }
+
+    @Test("使用中の表示装置を割り当てると 2 つの出力で入れ替え、空いていれば付け替えるだけ")
+    func assign_display() {
+        var edited = config([.unit, .unit])
+        let first = MappingConfig.OutputID("o0"), second = MappingConfig.OutputID("o1")
+        edited.assignDisplay(.init(name: "PJ 1", id: 2), to: first)
+        #expect(edited.output(first)?.display.id == 2)
+        #expect(edited.output(second)?.display.id == 1)
+        edited.assignDisplay(.init(name: "新しい", id: 9), to: first)
+        #expect(edited.output(first)?.display.id == 9)
+        #expect(edited.output(second)?.display.id == 1)
+        let unknown = edited.assignDisplay(.init(name: "x", id: 3), to: .init("zz"))
+        #expect(!unknown)
+    }
+}

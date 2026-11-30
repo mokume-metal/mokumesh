@@ -157,3 +157,123 @@ extension MappingConfig {
         return output.id
     }
 }
+
+// MARK: - プロジェクタの配置
+
+extension MappingConfig {
+    /// 隣の領域が、ある領域のどちら側にあるか。
+    public enum Side: Sendable, Equatable, CaseIterable {
+        case left, right, top, bottom
+
+        /// 横に並ぶか (左右)。
+        public var isHorizontal: Bool { self == .left || self == .right }
+    }
+
+    /// 隣の領域と、重なりの画素数 (のりしろ)。
+    public struct Neighbor: Sendable, Equatable {
+        public var region: RegionID
+        public var side: Side
+        /// 重なりの画素数。辺どうしが接していれば 0。
+        public var overlap: Double
+
+        public init(region: RegionID, side: Side, overlap: Double) {
+            self.region = region
+            self.side = side
+            self.overlap = overlap
+        }
+    }
+
+    /// 辺が「接している」とみなす画素の誤差。
+    static let touchTolerance = 0.5
+
+    /// 領域を動かす。受け持つ範囲の大きさは保ち、左上を `origin` (ステージの画素) にする。
+    @discardableResult
+    public mutating func moveRegion(_ id: RegionID, to origin: Point) -> Bool {
+        updateRegion(id) {
+            $0.placement.x = origin.x
+            $0.placement.y = origin.y
+        }
+    }
+
+    /// 2 つの領域の位置 (受け持つ範囲の左上) を入れ替える。大きさはそれぞれ保つ。
+    @discardableResult
+    public mutating func swapPlacements(_ a: RegionID, _ b: RegionID) -> Bool {
+        guard a != b, let first = region(a)?.placement, let second = region(b)?.placement else { return false }
+        moveRegion(a, to: Point(x: second.x, y: second.y))
+        moveRegion(b, to: Point(x: first.x, y: first.y))
+        return true
+    }
+
+    /// 領域の隣 (左右・上下)。隣とは、片方の軸で範囲が交わり、もう片方の軸で辺どうしが接するか
+    /// 重なっている領域である。相手を丸ごと含む・含まれる領域は隣にしない。
+    public func neighbors(of id: RegionID) -> [Neighbor] {
+        guard let a = region(id)?.placement else { return [] }
+        let tolerance = Self.touchTolerance
+        var found: [Neighbor] = []
+        for output in outputs {
+            for other in output.regions where other.id != id {
+                let b = other.placement
+                if a.y < b.maxY, b.y < a.maxY {
+                    if b.x > a.x, b.maxX > a.maxX, b.x <= a.maxX + tolerance {
+                        found.append(.init(region: other.id, side: .right, overlap: max(a.maxX - b.x, 0)))
+                    } else if b.x < a.x, b.maxX < a.maxX, b.maxX >= a.x - tolerance {
+                        found.append(.init(region: other.id, side: .left, overlap: max(b.maxX - a.x, 0)))
+                    }
+                }
+                if a.x < b.maxX, b.x < a.maxX {
+                    if b.y > a.y, b.maxY > a.maxY, b.y <= a.maxY + tolerance {
+                        found.append(.init(region: other.id, side: .bottom, overlap: max(a.maxY - b.y, 0)))
+                    } else if b.y < a.y, b.maxY < a.maxY, b.maxY >= a.y - tolerance {
+                        found.append(.init(region: other.id, side: .top, overlap: max(b.maxY - a.y, 0)))
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    /// 隣どうしののりしろ (重なりの画素数) を決める。
+    ///
+    /// 動かすのは右 (または下) にある方で、それより先 (右・下) に始まる領域もまとめて同じだけ
+    /// ずらす。列の残りの間隔が崩れない。のりしろが負・どちらかの幅 (高さ) 以上・隣でないなら
+    /// 何もしない (`false`)。
+    @discardableResult
+    public mutating func setOverlap(_ overlap: Double, between id: RegionID, and neighbor: RegionID) -> Bool {
+        guard overlap >= 0, overlap.isFinite,
+            let relation = neighbors(of: id).first(where: { $0.region == neighbor }),
+            let a = region(id)?.placement, let b = region(neighbor)?.placement
+        else { return false }
+        let horizontal = relation.side.isHorizontal
+        // 並びの手前 (左・上) と奥 (右・下)
+        let (near, far) = (relation.side == .right || relation.side == .bottom) ? (a, b) : (b, a)
+        let limit = horizontal ? min(near.width, far.width) : min(near.height, far.height)
+        guard overlap < limit else { return false }
+        let start = horizontal ? far.x : far.y
+        let delta = (horizontal ? near.maxX : near.maxY) - overlap - start
+        for outputIndex in outputs.indices {
+            for regionIndex in outputs[outputIndex].regions.indices {
+                var placement = outputs[outputIndex].regions[regionIndex].placement
+                if horizontal, placement.x >= start - Self.touchTolerance {
+                    placement.x += delta
+                } else if !horizontal, placement.y >= start - Self.touchTolerance {
+                    placement.y += delta
+                }
+                outputs[outputIndex].regions[regionIndex].placement = placement
+            }
+        }
+        return true
+    }
+
+    /// 出力に表示装置を割り当てる。その表示装置が別の出力に割り当て済みなら、2 つの出力の
+    /// 表示装置を入れ替える (1 台の表示装置に 2 つの出力が重ならないように)。
+    @discardableResult
+    public mutating func assignDisplay(_ display: DisplayReference, to id: OutputID) -> Bool {
+        guard let index = outputIndex(id) else { return false }
+        let previous = outputs[index].display
+        if let other = outputs.firstIndex(where: { $0.id != id && $0.display.id == display.id && display.id != 0 }) {
+            outputs[other].display = previous
+        }
+        outputs[index].display = display
+        return true
+    }
+}
