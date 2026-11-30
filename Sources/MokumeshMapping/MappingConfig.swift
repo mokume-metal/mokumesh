@@ -170,7 +170,8 @@ public struct MappingConfig: Codable, Equatable, Sendable {
 
     /// マスク 1 つ。ステージの多角形で、自分より下の層を、外側 (反転なら内側) で覆う。
     ///
-    /// 形は版 2 で決めてあり、描くのは後の段である (ADR-0002)。
+    /// 覆うところは不透明の黒で塗る。上の層はその上に重なるので、覆うのは自分より下だけになる
+    /// (ADR-0002 決定 1・`layerShown(atRegion:in:)`)。
     public struct Mask: Codable, Equatable, Sendable {
         public var id: LayerID
         public var name: String
@@ -443,7 +444,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
                     throw LoadError.invalidSurface(name: surface.name)
                 }
             case .mask(let mask):
-                guard mask.points.count >= 3 else { throw LoadError.invalidMask(name: mask.name) }
+                guard mask.points.count >= Mask.minimumPointCount else { throw LoadError.invalidMask(name: mask.name) }
             }
         }
     }

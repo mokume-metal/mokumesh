@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 [mokume](https://github.com/mokume-metal/mokume) で作った作品を、プロジェクタで平面や立体物へ投影するためのマッピングのソフト (macOS / Apple Silicon・Swift + Metal)。MadMapper のような有料の道具に頼らずに、mokume の作品を本番へ出せるようにする。
 
-> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。ペインの中で面と配置を編集すること・メッシュ・マスクの描画・ブレンド・3D はまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にある。
+> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) まで。メッシュ・ブレンド・3D はまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にある。
 
 ## するもの
 
@@ -79,6 +79,7 @@ swift run --package-path App mokumesh --window                 # 出力を表示
 2. 出力のペインで、出力ごとに出し方を選ぶ: **プレビューのみ** / **別窓** / **全画面** (全画面の先の表示装置も選べる)。表示装置が 1 台しか無くても、別窓で出力をいくつでも並べて見られる
 3. 出力のペインの「4 隅」を入れ (表示メニューからも)、出力の窓の上で台形補正の隅をドラッグする。矢印キーで 1 画素、shift を押しながらで 10 画素ずつ動く。四角形が裏返る・凹む動きは採らない
 4. 面は階層で足す・消す・名前を変える (ダブルクリック)・ドラッグで重なり順を変える。inspector で映像を選ぶ。どの操作も ⌘Z で取り消せる
+   - **マスク**は ＋ の「マスクを足す」(⌘⇧M) で、選んだ層の真上に置く。自分より下の層を、多角形の外 (inspector の「覆う側」を内側にすれば内) で黒くし、上の層は覆わない。ステージのペインで頂点をドラッグして動かし、辺をドラッグするとそこに頂点が増え、頂点をクリックして ⌫ で消す (3 点は下回らない)。内側のドラッグと矢印キーで全体を動かす
 5. ファイルメニューの「保存」(⌘S) で設定を JSON に書く (形式は [Schemas/mapping.schema.json](Schemas/mapping.schema.json)。版 1 の設定も読める)。本番は `--config` で読む
 6. 出力の窓で Esc を押すと、その出力はプレビューのみに戻る (設定は残る。本番では効かない)
 

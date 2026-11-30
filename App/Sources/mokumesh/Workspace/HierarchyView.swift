@@ -5,7 +5,7 @@ import MokumeshEditor
 import MokumeshMapping
 import SwiftUI
 
-/// 階層 (操作窓の左端)。入力・面・プロジェクタの 3 節を 1 本の木に並べる。
+/// 階層 (操作窓の左端)。入力・面・プロジェクタの 3 節を 1 本の木に並べる。マスクは面の節に混ざる。
 ///
 /// 選んだものは `EditorSession.selection` に入り、全ペインと inspector がそれを見る。
 /// 面の節は上に重なる層を先に見せる (`HierarchyOrder`)。
@@ -68,7 +68,7 @@ struct HierarchyView: View {
     private func layerRow(_ layer: MappingConfig.Layer) -> some View {
         let visible = layer.surface?.visible ?? layer.mask?.visible ?? true
         HStack(spacing: 6) {
-            Image(systemName: layer.surface != nil ? "square.on.square" : "square.dashed")
+            Image(systemName: Self.symbol(layer))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(.tint)
             if renaming == layer.id {
@@ -144,6 +144,15 @@ struct HierarchyView: View {
         }
         if items.isEmpty {
             Button("面を足す") { session.addSurface() }
+            Button("マスクを足す") { session.addMask() }
+        }
+    }
+
+    /// 層の記号。マスクは覆う側で変える (外側を覆う = 窓・内側を覆う = 塗り)。
+    private static func symbol(_ layer: MappingConfig.Layer) -> String {
+        switch layer {
+        case .surface: "square.on.square"
+        case .mask(let mask): mask.inverted ? "square.dashed.inset.filled" : "square.dashed"
         }
     }
 

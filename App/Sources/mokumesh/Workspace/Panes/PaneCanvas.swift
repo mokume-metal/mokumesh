@@ -14,6 +14,7 @@ import SwiftUI
 /// - `overlay`: 目印 (選んだものの輪郭など)
 /// - `onTap`: クリックした点 (モデルの空間)
 /// - `drag` (`dragging(_:)` で渡す): ドラッグで形を変える口
+/// - `tapInView` (`tapping(_:)` で渡す): クリックしたペインの点と写し。取っ手の当たりを point で測るとき
 struct PaneCanvas<Overlay: View>: View {
     let hub: FrameHub
     var inset: Double = 16
@@ -22,6 +23,7 @@ struct PaneCanvas<Overlay: View>: View {
     @ViewBuilder let overlay: (Viewport) -> Overlay
     var onTap: ((Point) -> Void)?
     private var drag: PaneDrag?
+    private var tapInView: ((_ viewPoint: Point, _ viewport: Viewport) -> Void)?
     /// ドラッグの途中か (`nil` は始まる前、`false` は何も掴めなかったドラッグ)。
     @State private var grabbed: Bool?
 
@@ -42,6 +44,13 @@ struct PaneCanvas<Overlay: View>: View {
     func dragging(_ drag: PaneDrag) -> Self {
         var copy = self
         copy.drag = drag
+        return copy
+    }
+
+    /// クリックをペインの点と写しで受ける (`onTap` の代わり)。
+    func tapping(_ handler: @escaping (_ viewPoint: Point, _ viewport: Viewport) -> Void) -> Self {
+        var copy = self
+        copy.tapInView = handler
         return copy
     }
 
@@ -72,6 +81,10 @@ struct PaneCanvas<Overlay: View>: View {
                 isEnabled: drag != nil
             )
             .onTapGesture { location in
+                if let tapInView {
+                    tapInView(Point(x: location.x, y: location.y), viewport)
+                    return
+                }
                 guard let onTap, let point = viewport.toModel(Point(x: location.x, y: location.y)) else { return }
                 onTap(point)
             }
@@ -97,6 +110,8 @@ struct PaneDrag {
 /// 四角形のドラッグで掴んでいるもの。ペインが `@State` で持ち、描き直しをまたいで覚える。
 final class QuadGrab {
     var surface: MappingConfig.LayerID?
+    /// 掴んでいるのがマスクか (`start` は頂点の並び、`handle` は `.corner(頂点)` か `.inside`)。
+    var isMask = false
     /// 始まりの形。
     var start: [Point] = []
     var handle: QuadHandle = .inside
@@ -132,6 +147,8 @@ enum PaneDrawing {
     static let unselected = Color.white.opacity(0.55)
     static let projector = Color.cyan.opacity(0.6)
     static let keystone = Color.yellow
+    /// マスクの輪郭の破線。
+    static let maskDash = StrokeStyle(lineWidth: 1, dash: [6, 4])
 
     /// 目印に添える名前の札。
     static func tag(_ text: String, selected: Bool) -> some View {
