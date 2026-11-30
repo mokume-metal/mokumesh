@@ -62,7 +62,7 @@
       "type": "object",
       "required": ["kind", "name", "visible", "inverted", "points"],
       "additionalProperties": false,
-      "description": "A polygon on the stage that blacks out the layers below it outside the polygon (inside when inverted).",
+      "description": "A polygon on the stage that paints opaque black over the layers below it, outside the polygon (inside when inverted). Layers above are not covered. Inside and outside follow the even-odd rule, so concave shapes work.",
       "properties": {
         "kind": { "const": "mask" },
         "id": {

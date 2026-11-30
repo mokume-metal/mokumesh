@@ -23,6 +23,23 @@ extension EditorSession {
         return surface.id
     }
 
+    /// マスクを 1 つ足す。選んでいる層の真上 (無ければ一番上) に、ステージの外形の中央を半分の大きさで
+    /// 残す矩形として置き、選ぶ。
+    @discardableResult
+    public func addMask() -> MappingConfig.LayerID? {
+        let config = document.config
+        let extent = config.stageExtent
+        let window = MappingConfig.Rect(
+            x: extent.x + extent.width / 4, y: extent.y + extent.height / 4, width: extent.width / 2,
+            height: extent.height / 2)
+        let mask = MappingConfig.Mask(
+            name: config.unusedLayerName("マスク"), points: MappingConfig.Quad.corners(of: window))
+        let index = HierarchyOrder.insertionIndex(in: config, above: selection.layers)
+        guard document.perform("マスクを足す", { $0.insertLayer(.mask(mask), at: index) }) else { return nil }
+        selection.select(.layer(mask.id))
+        return mask.id
+    }
+
     /// 消せるものを選んでいるか (層・出力)。
     public var canDeleteSelection: Bool {
         selection.items.contains {
@@ -38,7 +55,7 @@ extension EditorSession {
         let layers = selection.layers
         let outputs = Set(selection.items.compactMap { if case .output(let id) = $0 { id } else { nil } })
         guard !layers.isEmpty || !outputs.isEmpty else { return }
-        let name = outputs.isEmpty ? "面を消す" : (layers.isEmpty ? "出力を消す" : "消す")
+        let name = outputs.isEmpty ? "層を消す" : (layers.isEmpty ? "出力を消す" : "消す")
         document.perform(name) {
             $0.removeLayers(layers)
             $0.removeOutputs(outputs)
@@ -103,6 +120,50 @@ extension EditorSession {
         }
         guard let moved else { return false }
         return setSurfaceCorners(id, moved)
+    }
+
+    // MARK: - マスクの形
+
+    /// マスクの頂点 (ステージの画素) を変える。ドラッグは `document.beginGesture` で挟む。
+    /// 3 点に満たない形は採らない。
+    @discardableResult
+    public func setMaskPoints(_ id: MappingConfig.LayerID, _ points: [Point]) -> Bool {
+        guard points.count >= MappingConfig.Mask.minimumPointCount else { return false }
+        return document.perform("マスクを動かす") { $0.updateMask(id) { $0.points = points } }
+    }
+
+    public func setMaskInverted(_ id: MappingConfig.LayerID, _ inverted: Bool) {
+        document.perform(inverted ? "内側を覆う" : "外側を覆う") { $0.updateMask(id) { $0.inverted = inverted } }
+    }
+
+    /// マスクの辺 `edge` の途中に頂点を足す。足した頂点の添字を返す。
+    @discardableResult
+    public func insertMaskPoint(_ id: MappingConfig.LayerID, onEdge edge: Int, at point: Point) -> Int? {
+        guard let inserted = document.config.layer(id)?.mask?.insertingPoint(onEdge: edge, at: point),
+            setMaskPoints(id, inserted.points)
+        else { return nil }
+        return edge + 1
+    }
+
+    /// マスクの頂点を消す。3 点を下回るなら消さない。
+    @discardableResult
+    public func removeMaskPoint(_ id: MappingConfig.LayerID, _ index: Int) -> Bool {
+        guard let removed = document.config.layer(id)?.mask?.removingPoint(index) else { return false }
+        return document.perform("頂点を消す") { $0.updateMask(id) { $0.points = removed.points } }
+    }
+
+    /// 矢印キーでマスクを動かす。`point` を渡せばその頂点だけ、渡さなければ全体 (ステージの画素)。
+    @discardableResult
+    public func nudgeMask(_ id: MappingConfig.LayerID, point: Int?, by delta: Point) -> Bool {
+        guard let mask = document.config.layer(id)?.mask else { return false }
+        var points = mask.points
+        if let point {
+            guard points.indices.contains(point) else { return false }
+            points[point] = Point(x: points[point].x + delta.x, y: points[point].y + delta.y)
+        } else {
+            points = QuadDrag.translated(points, by: delta)
+        }
+        return setMaskPoints(id, points)
     }
 
     // MARK: - 出力と領域

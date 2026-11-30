@@ -78,25 +78,41 @@ public struct Viewport: Equatable, Sendable {
 public enum HitTest {
     /// 多角形の内側か (偶奇の規則)。辺の上はどちらに転んでもよい。
     public static func contains(_ polygon: [Point], _ point: Point) -> Bool {
-        guard polygon.count >= 3 else { return false }
-        var inside = false
-        var previous = polygon[polygon.count - 1]
-        for current in polygon {
-            if (current.y > point.y) != (previous.y > point.y) {
-                let x = (previous.x - current.x) * (point.y - current.y) / (previous.y - current.y) + current.x
-                if point.x < x { inside.toggle() }
-            }
-            previous = current
-        }
-        return inside
+        Polygon.contains(polygon, point)
     }
 
-    /// ステージの点にある、一番上に見えている面。
-    public static func topmostSurface(at point: Point, in config: MappingConfig) -> MappingConfig.LayerID? {
+    /// ステージの点にある、一番上に見えている層。面は 4 隅の内側、マスクは多角形の内側で当てる
+    /// (覆う側が外でも、掴む所は形の内側)。
+    public static func topmostLayer(at point: Point, in config: MappingConfig) -> MappingConfig.LayerID? {
         for layer in config.layers.reversed() {
-            if let surface = layer.surface, surface.visible, contains(surface.corners, point) { return surface.id }
+            switch layer {
+            case .surface(let surface) where surface.visible && contains(surface.corners, point): return surface.id
+            case .mask(let mask) where mask.visible && contains(mask.points, point): return mask.id
+            default: continue
+            }
         }
         return nil
+    }
+
+    /// 多角形の辺 (頂点 `i` から次の頂点まで) のうち、ペインの点から `radius` (point) の内で一番近いもの。
+    /// 辺の上で一番近い点 (モデルの空間) も返す。
+    public static func nearestEdge(
+        _ polygon: [Point], to viewPoint: Point, viewport: Viewport, within radius: Double
+    ) -> (index: Int, point: Point)? {
+        guard polygon.count >= 2 else { return nil }
+        var best: (index: Int, t: Double, distance: Double)?
+        for index in polygon.indices {
+            let a = viewport.toView(polygon[index]), b = viewport.toView(polygon[(index + 1) % polygon.count])
+            let dx = b.x - a.x, dy = b.y - a.y
+            let length = dx * dx + dy * dy
+            let t = length > 0 ? min(max(((viewPoint.x - a.x) * dx + (viewPoint.y - a.y) * dy) / length, 0), 1) : 0
+            let x = a.x + t * dx - viewPoint.x, y = a.y + t * dy - viewPoint.y
+            let distance = (x * x + y * y).squareRoot()
+            if distance <= radius, distance < (best?.distance ?? .infinity) { best = (index, t, distance) }
+        }
+        guard let best else { return nil }
+        let a = polygon[best.index], b = polygon[(best.index + 1) % polygon.count]
+        return (best.index, Point(x: a.x + (b.x - a.x) * best.t, y: a.y + (b.y - a.y) * best.t))
     }
 }
 

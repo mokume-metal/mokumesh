@@ -52,6 +52,68 @@ struct EditorSessionTests {
         #expect(document.config.layers.map(\.name) == ["d", "c", "b", "a"])
     }
 
+    @Test("マスクを足すと、選んだ層の真上にステージの中央を残す形で置いて選ぶ。取り消すと消える")
+    func add_mask_goes_above_selection() throws {
+        let (document, undo) = testDocument(["a", "b"])
+        let session = EditorSession(document: document)
+        session.selection.select(.layer(.init("a")))
+        let added = try #require(session.addMask())
+        #expect(document.config.layers.map(\.id) == [.init("a"), added, .init("b")])
+        let mask = try #require(document.config.layer(added)?.mask)
+        #expect(mask.name == "マスク 1")
+        #expect(!mask.inverted)
+        // testSurface は 0〜100 を覆うので、ステージの外形は 0〜100
+        #expect(mask.points == MappingConfig.Quad.corners(of: .init(x: 25, y: 25, width: 50, height: 50)))
+        #expect(session.selection.single == .layer(added))
+        undo.undo()
+        #expect(document.config.layers.count == 2)
+    }
+
+    @Test("マスクの頂点を辺に足し・動かし・消し、3 点を下回る削除は断る。反転を切り替える")
+    func edit_mask_points() throws {
+        let (document, undo) = testDocument([])
+        let session = EditorSession(document: document)
+        let id = try #require(session.addMask())
+        let start = try #require(document.config.layer(id)?.mask?.points)
+        #expect(session.insertMaskPoint(id, onEdge: 3, at: Point(x: 500, y: 540)) == 4)
+        #expect(document.config.layer(id)?.mask?.points.count == 5)
+        #expect(document.config.layer(id)?.mask?.points[4] == Point(x: 500, y: 540))
+        #expect(session.nudgeMask(id, point: 4, by: Point(x: -10, y: 0)))
+        #expect(document.config.layer(id)?.mask?.points[4] == Point(x: 490, y: 540))
+        #expect(session.nudgeMask(id, point: nil, by: Point(x: 1, y: 2)))
+        #expect(document.config.layer(id)?.mask?.points[0] == Point(x: start[0].x + 1, y: start[0].y + 2))
+        #expect(session.removeMaskPoint(id, 4))
+        #expect(session.removeMaskPoint(id, 0))
+        #expect(document.config.layer(id)?.mask?.points.count == 3)
+        #expect(!session.removeMaskPoint(id, 0))
+        #expect(!session.setMaskPoints(id, [Point(x: 0, y: 0), Point(x: 1, y: 1)]))
+        session.setMaskInverted(id, true)
+        #expect(document.config.layer(id)?.mask?.inverted == true)
+        #expect(undo.undoActionName == "内側を覆う")
+        // 面には効かない
+        #expect(!session.nudgeMask(.init("none"), point: nil, by: Point(x: 1, y: 0)))
+    }
+
+    @Test("辺のドラッグ (頂点を足して動かす) は、取り消し 1 回で足す前に戻る")
+    func edge_drag_undoes_at_once() throws {
+        let (document, undo) = testDocument([])
+        let session = EditorSession(document: document)
+        let id = try #require(session.addMask())
+        let start = try #require(document.config.layer(id)?.mask?.points)
+        // ステージのペインがドラッグで送る順
+        document.beginGesture("マスクを動かす")
+        let index = try #require(session.insertMaskPoint(id, onEdge: 1, at: Point(x: 1440, y: 540)))
+        var points = try #require(document.config.layer(id)?.mask?.points)
+        for x in [1500.0, 1600, 1700] {
+            points[index] = Point(x: x, y: 540)
+            session.setMaskPoints(id, points)
+        }
+        document.endGesture()
+        #expect(document.config.layer(id)?.mask?.points.count == 5)
+        undo.undo()
+        #expect(document.config.layer(id)?.mask?.points == start)
+    }
+
     @Test("選んだ層と出力を消し、取り消すと戻る")
     func delete_selection_and_undo() throws {
         let (document, undo) = testDocument(["a", "b"])
