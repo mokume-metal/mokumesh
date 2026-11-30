@@ -67,10 +67,19 @@ struct HierarchyView: View {
     @ViewBuilder
     private func layerRow(_ layer: MappingConfig.Layer) -> some View {
         let visible = layer.surface?.visible ?? layer.mask?.visible ?? true
+        // 記号は Label に持たせ、色を固定しない。sidebar の List が、選んでいなければ accent 色、
+        // 選んでいれば選択の地に映る色へ切り替える (入力・プロジェクタの行と同じ。#38)
+        Label {
+            layerTitle(layer, visible: visible)
+        } icon: {
+            Image(systemName: Self.symbol(layer)).symbolRenderingMode(.hierarchical)
+        }
+        .opacity(visible ? 1 : 0.6)
+    }
+
+    @ViewBuilder
+    private func layerTitle(_ layer: MappingConfig.Layer, visible: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: Self.symbol(layer))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.tint)
             if renaming == layer.id {
                 TextField("名前", text: $draftName)
                     .textFieldStyle(.plain)
@@ -94,7 +103,6 @@ struct HierarchyView: View {
             .foregroundStyle(visible ? .secondary : .tertiary)
             .help(visible ? "隠す" : "見せる")
         }
-        .opacity(visible ? 1 : 0.6)
     }
 
     private func outputRow(_ output: MappingConfig.Output) -> some View {
