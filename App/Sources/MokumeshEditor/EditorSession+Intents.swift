@@ -147,6 +147,55 @@ extension EditorSession {
         document.perform("名前を変える") { $0.updateRegion(id) { $0.name = trimmed } }
     }
 
+    /// 領域を動かす (受け持つ範囲の左上をステージの画素で)。ドラッグは `document.beginGesture` で挟む。
+    @discardableResult
+    public func moveRegion(_ id: MappingConfig.RegionID, to origin: Point) -> Bool {
+        document.perform("プロジェクタを動かす") { $0.moveRegion(id, to: origin) }
+    }
+
+    /// 2 つの領域の位置を入れ替える。ドラッグの終わりに呼ぶときは、ドラッグと同じ取り消しにまとまる。
+    @discardableResult
+    public func swapRegions(_ a: MappingConfig.RegionID, _ b: MappingConfig.RegionID) -> Bool {
+        var swapped = false
+        document.perform("プロジェクタを入れ替える") { swapped = $0.swapPlacements(a, b) }
+        return swapped
+    }
+
+    /// 矢印キーで領域を動かす (ステージの画素)。
+    @discardableResult
+    public func nudgeRegion(_ id: MappingConfig.RegionID, by delta: Point) -> Bool {
+        guard let placement = document.config.region(id)?.placement else { return false }
+        return moveRegion(id, to: Point(x: placement.x + delta.x, y: placement.y + delta.y))
+    }
+
+    /// 隣どうしののりしろ (重なりの画素数) を決める。決められない値なら `false`。
+    @discardableResult
+    public func setOverlap(
+        _ overlap: Double, between id: MappingConfig.RegionID, and neighbor: MappingConfig.RegionID
+    ) -> Bool {
+        var set = false
+        document.perform("のりしろを変える") { set = $0.setOverlap(overlap, between: id, and: neighbor) }
+        return set
+    }
+
+    /// 出力に表示装置を割り当てる。別の出力が使っていれば、2 つの出力で入れ替える。
+    public func assignDisplay(_ display: DisplayInfo, to output: MappingConfig.OutputID) {
+        document.perform("表示装置を付け替える") { $0.assignDisplay(display.reference, to: output) }
+    }
+
+    /// ペインの上で、台形補正の隅をステージの画素の差分で動かす (始まりの 4 隅から)。
+    /// 隅は領域の中 (0〜1) に収め、裏返る・凹む動きは採らない。
+    @discardableResult
+    public func dragKeystoneCorner(
+        _ id: MappingConfig.RegionID, corner: Int, from start: [Point], by delta: Point
+    ) -> Bool {
+        guard let placement = document.config.region(id)?.placement,
+            let moved = QuadDrag.corner(
+                start, corner, delta: PlacementEditing.keystoneDelta(delta, in: placement), bounds: .unit)
+        else { return false }
+        return document.perform("台形補正を動かす") { $0.updateRegion(id) { $0.keystone = moved } }
+    }
+
     /// 領域の台形補正を外す。
     public func resetKeystone(_ id: MappingConfig.RegionID) {
         document.perform("台形補正を戻す") { $0.updateRegion(id) { $0.keystone = MappingConfig.Quad.unit } }

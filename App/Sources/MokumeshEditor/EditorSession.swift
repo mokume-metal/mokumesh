@@ -29,6 +29,8 @@ public final class EditorSession {
     public var paneLayout = PaneLayout()
     /// 出力の窓に台形補正の 4 隅の目印を出し、ドラッグと矢印キーで動かせるようにする。
     public var showsKeystoneHandles = false
+    /// テスト用の模様を出している出力。
+    public private(set) var testPatterns: Set<MappingConfig.OutputID> = []
     /// 出力ごとの、望んだ出し方。
     public private(set) var modes: [MappingConfig.OutputID: OutputMode] = [:]
     public private(set) var displays: [DisplayInfo] = []
@@ -50,6 +52,8 @@ public final class EditorSession {
         document.observeChanges { [weak self] _, new in
             guard let self else { return }
             selection = selection.pruned(against: new)
+            let patterns = testPatterns.filter { new.output($0) != nil }
+            if patterns != testPatterns { testPatterns = patterns }
             syncModes()
             planChanged()
         }
@@ -71,6 +75,25 @@ public final class EditorSession {
     public func setStreamSize(_ size: PixelSize?, for stream: String) {
         guard streamSizes[stream] != size else { return }
         streamSizes[stream] = size
+    }
+
+    // MARK: - テスト用の模様
+
+    /// 出力にテスト用の模様を出す・やめる。
+    public func setTestPattern(_ shown: Bool, for output: MappingConfig.OutputID) {
+        guard document.config.output(output) != nil || !shown else { return }
+        if shown { testPatterns.insert(output) } else { testPatterns.remove(output) }
+    }
+
+    /// 出力に描くもの (層と、使う模様)。模様を出していれば、層は模様だけになる。
+    public func content(for output: MappingConfig.Output) -> (
+        layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec]
+    ) {
+        let config = document.config
+        guard testPatterns.contains(output.id), let index = config.outputIndex(output.id) else {
+            return (config.layers, [:])
+        }
+        return TestPattern.content(for: output, number: index + 1)
     }
 
     // MARK: - 出し方
