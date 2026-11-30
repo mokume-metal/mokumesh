@@ -214,7 +214,8 @@ extension MappingConfig {
     }
 
     /// 領域の隣 (左右・上下)。隣とは、片方の軸で範囲が交わり、もう片方の軸で辺どうしが接するか
-    /// 重なっている領域である。相手を丸ごと含む・含まれる領域は隣にしない。
+    /// 重なっている領域である。相手を丸ごと含む・含まれる領域は隣にしない。1 つの相手は 1 度だけ
+    /// 返す (斜めに重なれば、重なりの浅い方の向き)。
     public func neighbors(of id: RegionID) -> [Neighbor] {
         guard let a = region(id)?.placement else { return [] }
         let tolerance = Self.touchTolerance
@@ -222,20 +223,24 @@ extension MappingConfig {
         for output in outputs {
             for other in output.regions where other.id != id {
                 let b = other.placement
+                var candidates: [Neighbor] = []
                 if a.y < b.maxY, b.y < a.maxY {
                     if b.x > a.x, b.maxX > a.maxX, b.x <= a.maxX + tolerance {
-                        found.append(.init(region: other.id, side: .right, overlap: max(a.maxX - b.x, 0)))
+                        candidates.append(.init(region: other.id, side: .right, overlap: max(a.maxX - b.x, 0)))
                     } else if b.x < a.x, b.maxX < a.maxX, b.maxX >= a.x - tolerance {
-                        found.append(.init(region: other.id, side: .left, overlap: max(b.maxX - a.x, 0)))
+                        candidates.append(.init(region: other.id, side: .left, overlap: max(b.maxX - a.x, 0)))
                     }
                 }
                 if a.x < b.maxX, b.x < a.maxX {
                     if b.y > a.y, b.maxY > a.maxY, b.y <= a.maxY + tolerance {
-                        found.append(.init(region: other.id, side: .bottom, overlap: max(a.maxY - b.y, 0)))
+                        candidates.append(.init(region: other.id, side: .bottom, overlap: max(a.maxY - b.y, 0)))
                     } else if b.y < a.y, b.maxY < a.maxY, b.maxY >= a.y - tolerance {
-                        found.append(.init(region: other.id, side: .top, overlap: max(b.maxY - a.y, 0)))
+                        candidates.append(.init(region: other.id, side: .top, overlap: max(b.maxY - a.y, 0)))
                     }
                 }
+                // 斜めに重なると左右と上下の両方に当たる。のりしろは継ぎ目 1 本の重なりなので、
+                // 重なりの浅い方 (継ぎ目の向き) を採り、1 組を 1 度だけ数える (同じなら左右)
+                if let nearest = candidates.min(by: { $0.overlap < $1.overlap }) { found.append(nearest) }
             }
         }
         return found

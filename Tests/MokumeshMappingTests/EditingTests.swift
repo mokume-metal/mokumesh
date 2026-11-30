@@ -260,6 +260,21 @@ struct PlacementEditingTests {
         #expect(edited.neighbors(of: .init("r0")).isEmpty)
     }
 
+    @Test("斜めに重なる台は、重なりの浅い方の向きの隣として 1 度だけ数える")
+    func diagonal_overlap_counts_once() {
+        // r1 は r0 の右下に、横 705・縦 725 だけ重なっている
+        let edited = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 1215, y: 355, width: 1920, height: 1080),
+        ])
+        #expect(edited.neighbors(of: .init("r0")) == [.init(region: .init("r1"), side: .right, overlap: 705)])
+        #expect(edited.neighbors(of: .init("r1")) == [.init(region: .init("r0"), side: .left, overlap: 705)])
+        // 縦の重なりの方が浅ければ上下の隣
+        let vertical = config([
+            .init(x: 0, y: 0, width: 1920, height: 1080), .init(x: 1000, y: 1000, width: 1920, height: 1080),
+        ])
+        #expect(vertical.neighbors(of: .init("r0")) == [.init(region: .init("r1"), side: .bottom, overlap: 80)])
+    }
+
     @Test("入れ替えは位置だけを入れ替え、大きさは保つ")
     func swap_placements() {
         var edited = config([
