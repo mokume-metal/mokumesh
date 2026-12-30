@@ -10,7 +10,7 @@ build:
 	swift build --package-path App
 
 # App/ の検査は、AppKit に依存しない編集の論理 (MokumeshEditor) を主に持つ (ADR-0003 決定 4)。
-# 投影の絵の検査 (mokumeshTests) は GPU で描くので、GPU の無い CI では飛ぶ
+# 投影の絵の検査 (mokumeshTests) は GPU で描く。GitHub のランナーの仮想の GPU でも走る
 test:
 	swift test
 	swift test --package-path App
