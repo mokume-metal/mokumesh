@@ -260,18 +260,19 @@ struct LinkTests {
 
         let first = try LinkReceiver(channel: channel)
         #expect(Self.connect(sender))
+        let old = try #require(sender.acquire())
         first.close()
 
         let second = try LinkReceiver(channel: channel)
         defer { second.close() }
         // 送れなかったことで居なくなったと知り、引き直す
-        let slot = try #require(sender.acquire())
-        sender.publish(slot, frame: 1, time: 0, handedHostTime: HostTime.now())
+        sender.publish(old, frame: 1, time: 0, handedHostTime: HostTime.now())
         #expect(!sender.isReady)
         #expect(Self.connect(sender), "新しい受け手へ繋がらない")
         #expect(sender.counters.connections == 2)
 
         let next = try #require(sender.acquire())
+        #expect(next.generation != old.generation, "前の受け手の面の組と見分けられない (#55)")
         sender.publish(next, frame: 2, time: 0, handedHostTime: HostTime.now())
         var frame: LinkFrame?
         #expect(Self.waitUntil { frame = second.latest(); return frame != nil })
