@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/mokume-metal/mokumesh/Schemas/mapping.schema.json",
   "title": "mokumesh mapping configuration",
-  "description": "The calibration mokumesh saves and loads (ADR-0001 decision 7, shape from ADR-0002). Surfaces and masks are layers on a shared stage measured in pixels; the stage's extent is not stored but derived as the bounding box of every region's placement. Outputs are displays the Mac drives; each holds one or more regions, one per projector (ADR-0001 decision 6). A region shows its placement on the stage, keystoned by four corners. Version 1 files are still read and migrated to this shape.",
+  "description": "The calibration mokumesh saves and loads (ADR-0001 decision 7, shape from ADR-0002). Surfaces and masks are layers on a shared stage measured in pixels; the stage's extent is not stored but derived as the bounding box of every region's placement. Outputs are displays the Mac drives; each holds one or more regions, one per projector (ADR-0001 decision 6). A region shows its placement on the stage, keystoned by four corners, and may add a view that projects 3D models directly, without passing through the stage (ADR-0005 decision 2). Files of versions 1 and 2 are still read and migrated to this shape.",
   "type": "object",
   "required": ["schemaVersion", "channel", "layers", "outputs"],
   "additionalProperties": false,
   "properties": {
     "schemaVersion": {
-      "const": 2,
-      "description": "The version of this format. Raised when the shape changes incompatibly."
+      "const": 3,
+      "description": "The version of this format. Raised when the shape changes incompatibly; new optional fields and new kinds do not raise it."
     },
     "channel": {
       "type": "string",
@@ -31,9 +31,9 @@
   "$defs": {
     "surface": {
       "type": "object",
-      "required": ["kind", "name", "stream", "visible", "input", "corners"],
+      "required": ["kind", "name", "stream", "visible", "input", "shape"],
       "additionalProperties": false,
-      "description": "Part of a stream, cut out by a quadrilateral and warped onto a quadrilateral on the stage.",
+      "description": "Part of a stream, cut out by a quadrilateral and laid onto a shape.",
       "properties": {
         "kind": { "const": "surface" },
         "id": {
@@ -50,11 +50,39 @@
         "visible": { "type": "boolean" },
         "input": {
           "$ref": "#/$defs/quad",
-          "description": "The part of the stream to cut out, normalized to 0–1 within the stream."
+          "description": "The part of the stream to cut out, normalized to 0–1 within the stream. On a model, texture coordinates 0–1 cover this part."
         },
+        "shape": { "$ref": "#/$defs/shape" }
+      }
+    },
+    "shape": {
+      "description": "The shape of a surface, told apart by kind.",
+      "oneOf": [{ "$ref": "#/$defs/quadShape" }, { "$ref": "#/$defs/modelShape" }]
+    },
+    "quadShape": {
+      "type": "object",
+      "required": ["kind", "corners"],
+      "additionalProperties": false,
+      "description": "A quadrilateral on the stage.",
+      "properties": {
+        "kind": { "const": "quad" },
         "corners": {
           "$ref": "#/$defs/quad",
           "description": "Where the cut-out lands on the stage, in stage pixels."
+        }
+      }
+    },
+    "modelShape": {
+      "type": "object",
+      "required": ["kind", "path"],
+      "additionalProperties": false,
+      "description": "A 3D model. It is not on the stage: only regions that have a view show it. Within a model, depth decides what is in front; between layers, the order of the list does.",
+      "properties": {
+        "kind": { "const": "model" },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The OBJ file, absolute or relative to the folder of this configuration. Every face needs texture coordinates."
         }
       }
     },
@@ -131,6 +159,44 @@
         "keystone": {
           "$ref": "#/$defs/quad",
           "description": "Where the placement's top-left, top-right, bottom-right and bottom-left corners land, normalized within the region."
+        },
+        "view": {
+          "$ref": "#/$defs/view",
+          "description": "Where this projector stands relative to the models. Optional: without it, the region shows no models."
+        }
+      }
+    },
+    "view": {
+      "type": "object",
+      "required": ["kind", "points"],
+      "additionalProperties": false,
+      "description": "How a projector sees 3D models. All models share one space, the coordinates written in their files.",
+      "properties": {
+        "kind": { "const": "perspective" },
+        "points": {
+          "type": "array",
+          "description": "Points of the model matched to where they must land in the image. Six or more that do not lie near one plane determine the matrix. While there are too few, the region shows no models unless a matrix is written.",
+          "items": {
+            "type": "object",
+            "required": ["model", "image"],
+            "additionalProperties": false,
+            "properties": {
+              "model": { "$ref": "#/$defs/point3", "description": "A position in the model's own units." },
+              "image": { "$ref": "#/$defs/point", "description": "Normalized to 0–1 within the region. May lie outside it." }
+            }
+          }
+        },
+        "matrix": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "The 3×4 projection by rows, from a model position (x, y, z, 1) to homogeneous image coordinates normalized within the region. The third coordinate is positive in front of the projector. The app writes it for reference; when the points determine a matrix, that one is used instead of what is written here.",
+          "items": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": { "type": "number" }
+          }
         }
       }
     },
@@ -161,6 +227,16 @@
         "y": { "type": "number" },
         "width": { "type": "number", "exclusiveMinimum": 0 },
         "height": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "point3": {
+      "type": "object",
+      "required": ["x", "y", "z"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" }
       }
     },
     "point": {

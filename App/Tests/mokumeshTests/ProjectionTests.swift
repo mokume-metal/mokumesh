@@ -49,6 +49,7 @@ struct ProjectionTests {
             "main": Picture(route: .generated, width: 256, height: 144),
             "other": Picture(route: .generated, width: 200, height: 160, swapped: true),
         ],
+        projectors: [MappingConfig.RegionID: TestProjector] = [:], solids: [String: TestSolid] = [:],
         sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         let renderer = try #require(Renderer(), sourceLocation: sourceLocation)
@@ -56,9 +57,11 @@ struct ProjectionTests {
         let image = try #require(
             renderer.image(
                 regions: regions, layers: layers, frames: try pictures.mapValues { try $0.frame(for: renderer) },
-                width: width, height: height), sourceLocation: sourceLocation)
+                models: try solids.mapValues { try $0.model(for: renderer) }, width: width, height: height),
+            sourceLocation: sourceLocation)
         let reference = ProjectionReference(
-            regions: regions, layers: layers, pictures: pictures, width: width, height: height)
+            regions: regions, layers: layers, pictures: pictures, width: width, height: height, projectors: projectors,
+            solids: solids)
 
         var seen: Set<Int> = []
         var edges = 0
@@ -76,7 +79,7 @@ struct ProjectionTests {
                     edges += 1
                     continue
                 }
-                seen.formUnion(covering)
+                seen.formUnion(covering.map(\.layer))
                 let expected = reference.color(x, y)
                 let offset = (row * width + column) * 4
                 let drawn = SIMD3(
@@ -215,6 +218,142 @@ struct ProjectionTests {
             ])
     }
 
+    // MARK: - モデル
+
+    /// 角の正面と、左の低い所から箱を見る 2 台。
+    private static let projectors = [
+        TestProjector(eye: SIMD3(2.2, 1.9, 2.4), target: SIMD3(0.5, 0.45, 0.5), focal: 1.9),
+        TestProjector(eye: SIMD3(-1.6, 0.8, 2.6), target: SIMD3(0.5, 0.5, 0.5), focal: 1.7),
+    ]
+    private static let cube = TestSolid.box(.zero, SIMD3(1, 1, 1))
+
+    private static func model(
+        _ path: String, stream: String = "main", input: [Point] = MappingConfig.Quad.unit
+    ) -> MappingConfig.Layer {
+        .surface(.init(id: .init(path), name: path, stream: stream, input: input, shape: .model(path: path)))
+    }
+
+    /// 箱の頂点を対応させて較正した領域と、その台。
+    private static func calibrated(
+        _ projector: TestProjector, rect: MappingConfig.Rect = .unit, placement: MappingConfig.Rect = Self.placement,
+        keystone: [Point] = MappingConfig.Quad.unit
+    ) -> (region: MappingConfig.Region, projectors: [MappingConfig.RegionID: TestProjector]) {
+        var projector = projector
+        projector.aspect = rect.width * Double(size.width) / (rect.height * Double(size.height))
+        var region = Self.region(rect: rect, placement: placement, keystone: keystone)
+        region.view = .init(
+            points: cube.vertices.map { .init(model: $0, image: projector.image($0)) })
+        return (region, [region.id: projector])
+    }
+
+    @Test("対応させた点から較正すると、箱の見えている面の全部に絵が合う", arguments: projectors.indices)
+    func model_is_projected_from_the_view(index: Int) throws {
+        let (region, projectors) = Self.calibrated(Self.projectors[index])
+        try check(
+            regions: [region], layers: [Self.model("cube")], shown: [0], projectors: projectors,
+            solids: ["cube": Self.cube])
+    }
+
+    @Test("2 台がそれぞれの視点で同じ箱を照らすと、どちらの像でも頂点が正しい位置に載る")
+    func two_projectors_light_the_same_model() throws {
+        let left = Self.calibrated(Self.projectors[0], rect: .init(x: 0, y: 0, width: 0.5, height: 1))
+        let right = Self.calibrated(Self.projectors[1], rect: .init(x: 0.5, y: 0, width: 0.5, height: 1))
+        try check(
+            regions: [left.region, right.region], layers: [Self.model("cube")], shown: [0],
+            projectors: left.projectors.merging(right.projectors) { $1 }, solids: ["cube": Self.cube])
+    }
+
+    /// 手前の箱を先に描いても後に描いても、奥の箱はその後ろに隠れる。半透明の映像でも透けない。
+    @Test("モデルの中では手前の面だけが見え、隠れた面は半透明でも透けない", arguments: [false, true])
+    func nearer_faces_hide_farther_ones(reversed: Bool) throws {
+        let (region, projectors) = Self.calibrated(Self.projectors[0])
+        var pair = Self.cube
+        pair.triangles += TestSolid.box(SIMD3(1.1, 0.1, 1), SIMD3(1.4, 0.6, 1.3)).triangles
+        if reversed { pair.triangles.reverse() }
+        try check(
+            regions: [region], layers: [Self.wall, Self.model("pair", stream: "veil")], shown: [0, 1],
+            pictures: [
+                "main": Picture(route: .generated, width: 256, height: 144),
+                "veil": Picture(route: .syphon, width: 200, height: 160, swapped: true, alpha: 150),
+            ],
+            projectors: projectors, solids: ["pair": pair])
+    }
+
+    @Test("モデルどうし・面・マスクは、奥行きに依らず並びの順に重なる", arguments: [false, true])
+    func layers_are_stacked_in_order_regardless_of_depth(reversed: Bool) throws {
+        let (region, projectors) = Self.calibrated(Self.projectors[0], keystone: Self.keystone)
+        // 箱の手前に、箱の一部を隠す位置の小さな箱
+        let small = TestSolid.box(SIMD3(1.1, 0.3, 1), SIMD3(1.4, 0.8, 1.3))
+        let models = [Self.model("cube"), Self.model("small", stream: "other")]
+        let mask = MappingConfig.Layer.mask(
+            .init(id: .init("mask"), name: "mask", inverted: true, points: Self.quad([(700, 380), (1250, 420), (960, 800)])))
+        try check(
+            regions: [region], layers: [Self.wall] + (reversed ? models.reversed() : models) + [mask, Self.box],
+            shown: [0, 1, 2, 3, 4], projectors: projectors, solids: ["cube": Self.cube, "small": small])
+    }
+
+    @Test("モデルにも、入力の切り取りと来た道ごとの読み方が効く", arguments: Picture.Route.allCases)
+    func model_uses_the_cropped_input(route: Picture.Route) throws {
+        let (region, projectors) = Self.calibrated(Self.projectors[1])
+        let crop = Self.quad([(0.2, 0.1), (0.9, 0.25), (0.75, 0.95), (0.1, 0.7)])
+        try check(
+            regions: [region], layers: [Self.model("cube", input: crop)], shown: [0],
+            pictures: ["main": Picture(route: route, width: 256, height: 144, alpha: 200)], projectors: projectors,
+            solids: ["cube": Self.cube])
+    }
+
+    /// 台が箱の中にあると、箱は台の後ろまで続く。
+    @Test("台の後ろまで続くモデルも、前にある所は計算のとおりに映る")
+    func model_reaches_behind_the_projector() throws {
+        let (region, projectors) = Self.calibrated(Self.projectors[0])
+        let room = TestSolid.box(SIMD3(-3, -2, -3), SIMD3(4, 3, 4))
+        try check(
+            regions: [region], layers: [Self.model("room")], shown: [0], projectors: projectors,
+            solids: ["room": room])
+    }
+
+    @Test("視点の無い領域・映らない所・読めないモデルは描かない")
+    func models_without_a_view_are_not_drawn() throws {
+        let renderer = try #require(Renderer())
+        let (seen, _) = Self.calibrated(Self.projectors[0])
+        let frames = ["main": try Picture(route: .generated, width: 64, height: 64).frame(for: renderer)]
+        let models = [
+            "cube": try Self.cube.model(for: renderer),
+            "away": try TestSolid.box(SIMD3(50, 0, 0), SIMD3(51, 1, 1)).model(for: renderer),
+        ]
+        let target = try Self.target(for: renderer)
+        func count(_ region: MappingConfig.Region, _ path: String) throws -> Int {
+            try #require(
+                renderer.draw(
+                    regions: [region], layers: [Self.model(path)], frames: frames, models: models, into: target)
+            ).layerCount
+        }
+        #expect(try count(seen, "cube") == 1)
+        #expect(try count(Self.region(), "cube") == 0)
+        #expect(try count(seen, "away") == 0)
+        #expect(try count(seen, "missing") == 0)
+    }
+
+    /// 頂点が多いと、GPU はパスを分けて描く。
+    @Test("合わせて数百万の三角形でも、投入が失敗しない")
+    func many_triangles_are_drawn() throws {
+        let renderer = try #require(Renderer())
+        let (region, _) = Self.calibrated(Self.projectors[0])
+        let frames = ["main": try Picture(route: .generated, width: 64, height: 64).frame(for: renderer)]
+        let models = ["wave": try TestSolid.wave(side: 100).model(for: renderer)]
+        let layers = Array(repeating: Self.model("wave"), count: 100)
+        let cost = renderer.draw(
+            regions: [region], layers: layers, frames: frames, models: models, into: try Self.target(for: renderer))
+        #expect(try #require(cost).layerCount == 100)
+    }
+
+    private static func target(for renderer: Renderer) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Renderer.drawablePixelFormat, width: size.width, height: size.height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        return try #require(renderer.device.makeTexture(descriptor: descriptor))
+    }
+
     // MARK: - 描く層
 
     /// 1920×1080 を 2×2 に割った領域。
@@ -230,10 +369,7 @@ struct ProjectionTests {
         let renderer = try #require(Renderer())
         let picture = Picture(route: .generated, width: 64, height: 64)
         let frames = ["main": try picture.frame(for: renderer)]
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: Renderer.drawablePixelFormat, width: 256, height: 144, mipmapped: false)
-        descriptor.usage = .renderTarget
-        let target = try #require(renderer.device.makeTexture(descriptor: descriptor))
+        let target = try Self.target(for: renderer)
         func count(_ layers: [MappingConfig.Layer]) throws -> Int {
             try #require(renderer.draw(regions: Self.quarters, layers: layers, frames: frames, into: target)).layerCount
         }
@@ -274,8 +410,9 @@ struct ProjectionTests {
 
     // MARK: - 設定の例
 
-    private static let example = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().appendingPathComponent("../../../Schemas/examples/mapping.json").standardizedFileURL
+    private static let examples = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().appendingPathComponent("../../../Schemas/examples").standardizedFileURL
+    private static let example = examples.appendingPathComponent("mapping.json")
 
     @Test("設定の例は、出力ごとに計算のとおりに映る", arguments: [(0, Set([0, 1, 2])), (1, Set([0, 1]))])
     func example_config_is_projected(index: Int, shown: Set<Int>) throws {
@@ -296,6 +433,57 @@ struct ProjectionTests {
             #expect(image.width == 320 && image.height == 180)
             #expect(image.colorSpace?.isWideGamutRGB == true)
         }
+    }
+
+    @Test("モデルの例も書き出せ、2 台とも箱が映る")
+    func model_example_is_exported() throws {
+        let config = try MappingConfig.load(from: Self.examples.appendingPathComponent("model.json"))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mokumesh-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try ProjectionExport.write(config, to: folder, size: PixelSize(width: 320, height: 180))
+        #expect(files.count == 2)
+
+        let renderer = try #require(Renderer())
+        let library = ModelLibrary(device: renderer.device)
+        library.update(config)
+        #expect(library.problems.isEmpty && config.viewProblems.isEmpty)
+        let frames = ["main": try Picture(route: .generated, width: 64, height: 64).frame(for: renderer)]
+        for output in config.outputs {
+            let cost = renderer.draw(
+                regions: output.regions, layers: config.layers, frames: frames, models: library.models,
+                into: try Self.target(for: renderer))
+            #expect(cost?.layerCount == 1)
+        }
+    }
+
+    @Test("モデルが読めないか視点が決まらなければ、理由を示して書き出さない")
+    func unusable_models_are_reported() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mokumesh-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("box.obj")
+        try Data("v 0 0 x\n".utf8).write(to: file)
+        var region = Self.calibrated(Self.projectors[0]).region
+        region.view = .init(points: Array(try #require(region.view).points.prefix(4)))
+        let config = MappingConfig(
+            layers: [Self.model(file.path)], outputs: [.init(display: .init(name: "PJ", id: 1), regions: [region])])
+        #expect(
+            throws: ProjectionExport.Failure.notReady([
+                "モデルを読めない: box.obj: 1 行目: 「x」は数でない",
+                "視点が決まらない: region: 点が 4 つしかない。6 つ以上を対応させる",
+            ])
+        ) { try ProjectionExport.write(config, to: folder, size: nil) }
+
+        // 直したファイルは、次に設定が変わったときに読み直す
+        let library = ModelLibrary(device: try #require(MTLCreateSystemDefaultDevice()))
+        library.update(config)
+        #expect(library.problems.count == 1 && library.models.isEmpty)
+        try Data(Self.cube.obj.utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 10)], ofItemAtPath: file.path)
+        library.update(config)
+        #expect(library.problems.isEmpty && library.models.count == 1)
+        library.update(MappingConfig())
+        #expect(library.models.isEmpty)
     }
 
     @Test("書き出す大きさは、描ける大きさだけを読む")

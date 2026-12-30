@@ -77,7 +77,18 @@ private struct LayerInspector: View {
                     }
                 }
                 Section("切り取り (映像の中で 0〜1)") { QuadRows(points: surface.input, digits: 3) }
-                Section("置く先 (ステージの画素)") { QuadRows(points: surface.corners, digits: 1) }
+                switch surface.shape {
+                case .quad(let corners):
+                    Section("置く先 (ステージの画素)") { QuadRows(points: corners, digits: 1) }
+                case .model(let path):
+                    Section {
+                        LabeledContent("ファイル", value: URL(fileURLWithPath: path).lastPathComponent).help(path)
+                    } header: {
+                        Text("モデル")
+                    } footer: {
+                        Text("設定に視点 (view) を書いた領域に映ります。ステージには出ません。")
+                    }
+                }
             }
             if let mask = layer.mask {
                 Section {

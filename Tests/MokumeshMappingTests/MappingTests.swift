@@ -102,6 +102,7 @@ struct MappingConfigTests {
     /// パッケージの根。代表例の置き場をここから引く。
     private static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let example = root.appending(path: "Schemas/examples/mapping.json")
 
     private func close(_ a: Point?, _ b: Point, _ tolerance: Double = 1e-9) -> Bool {
         guard let a else { return false }
@@ -112,7 +113,7 @@ struct MappingConfigTests {
 
     @Test("代表例を読め、書いて読み戻すと同じ設定になる")
     func example_round_trips() throws {
-        let data = try Data(contentsOf: Self.root.appending(path: "Schemas/examples/mapping.json"))
+        let data = try Data(contentsOf: Self.example)
         let config = try MappingConfig.decode(data)
         #expect(config.outputs.count == 2)
         #expect(config.layers.count == 3)
@@ -270,7 +271,7 @@ struct MappingConfigTests {
         #expect(!MappingConfig.Layer.surface(surface).isShown(in: placement))
     }
 
-    @Test("版 1 は版 2 に読み替わり、映る点が変わらない")
+    @Test("版 1 はいまの版に読み替わり、映る点が変わらない")
     func version1_migrates_without_changing_the_picture() throws {
         let corners: [[String: Double]] = [
             ["x": 0.12, "y": 0.08], ["x": 0.91, "y": 0.15], ["x": 0.86, "y": 0.93], ["x": 0.07, "y": 0.88],
@@ -291,7 +292,7 @@ struct MappingConfigTests {
             ],
         ]
         let config = try MappingConfig.decode(JSONSerialization.data(withJSONObject: v1))
-        #expect(config.schemaVersion == 2)
+        #expect(config.schemaVersion == MappingConfig.currentVersion)
         #expect(config.channel == "show")
         #expect(config.layers.map(\.surface?.stream) == ["main", "syphon:App/floor"])
 
@@ -311,11 +312,37 @@ struct MappingConfigTests {
         #expect(config.stageBounds == .init(x: 0, y: 0, width: 3840, height: 1080))
     }
 
+    /// 版 2 を版 3 に直した代表例。面の形の書き方だけが違う。
+    @Test("版 2 は版 3 に読み替わり、版 3 で書いた同じ設定と等しくなる")
+    func version2_migrates_to_the_same_config() throws {
+        let current = try MappingConfig.decode(Data(contentsOf: Self.example))
+        var json = try #require(
+            JSONSerialization.jsonObject(with: Data(contentsOf: Self.example)) as? [String: Any])
+        json["schemaVersion"] = 2
+        let layers = try #require(json["layers"] as? [[String: Any]])
+        json["layers"] = layers.map { layer in
+            var layer = layer
+            if let shape = layer.removeValue(forKey: "shape") as? [String: Any] { layer["corners"] = shape["corners"] }
+            return layer
+        }
+        #expect(layers.contains { $0["shape"] != nil })
+        #expect(try MappingConfig.decode(JSONSerialization.data(withJSONObject: json)) == current)
+
+        // 版 2 では ID を省けた
+        json["layers"] = [["kind": "surface", "name": "a", "stream": "s", "visible": false,
+            "input": [["x": 0, "y": 0], ["x": 1, "y": 0], ["x": 1, "y": 1], ["x": 0, "y": 1]],
+            "corners": [["x": 0, "y": 0], ["x": 9, "y": 0], ["x": 9, "y": 9], ["x": 0, "y": 9]]]]
+        let migrated = try MappingConfig.decode(JSONSerialization.data(withJSONObject: json))
+        #expect(migrated.layers.first?.id.rawValue.isEmpty == false)
+        #expect(migrated.layers.first?.surface?.visible == false)
+        #expect(migrated.outputs.allSatisfy { $0.regions.allSatisfy { $0.view == nil } })
+    }
+
     @Test("知らない版は読まない")
     func unknown_version_is_rejected() throws {
         var config = MappingConfig()
-        config.schemaVersion = 3
-        #expect(throws: MappingConfig.LoadError.unsupportedVersion(3)) {
+        config.schemaVersion = 4
+        #expect(throws: MappingConfig.LoadError.unsupportedVersion(4)) {
             try MappingConfig.decode(config.encode())
         }
     }

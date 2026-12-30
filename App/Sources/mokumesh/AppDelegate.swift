@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let path = arguments.configPath {
             let url = URL(fileURLWithPath: path)
             do {
-                config = try MappingConfig.decode(Data(contentsOf: url))
+                config = try MappingConfig.load(from: url)
                 configURL = url
             } catch {
                 FileHandle.standardError.write(Data("設定を読めない: \(path): \(error)\n".utf8))
@@ -60,12 +60,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         hub.startReceiver(channel: config.channel)
         context.status.receiverError = hub.receiverError
         hub.watchStreams()
+        hub.models.update(config)
 
         // 編集の状態 → 出力の窓
         let outputs = OutputWindowController(context: context)
         self.outputs = outputs
         session.observePlan { [unowned outputs] in outputs.reconcile() }
         document.observeChanges { [unowned hub, unowned context] old, new in
+            let problems = Self.problems(hub, old)
+            hub.models.update(new)
+            let current = Self.problems(hub, new)
+            if current != problems, !current.isEmpty { context.status.message = current.joined(separator: " / ") }
             if old.channel != new.channel {
                 hub.startReceiver(channel: new.channel)
                 context.status.receiverError = hub.receiverError
@@ -85,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let error = hub.receiverError {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
         }
+        for problem in Self.problems(hub, config) { FileHandle.standardError.write(Data("\(problem)\n".utf8)) }
 
         if isProduction {
             // 本番: 操作窓を出さずに、全部の出力を映す
@@ -100,6 +106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         outputs.reconcile()
         NSApp.activate()
+    }
+
+    /// モデルが映らない訳 (読めないファイル・決まらない視点)。
+    private static func problems(_ hub: FrameHub, _ config: MappingConfig) -> [String] {
+        hub.models.problems + config.viewProblems
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -127,7 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try context.document.load(from: url)
-            context.status.message = "読み込んだ: \(url.lastPathComponent)"
+            context.status.message = (["読み込んだ: \(url.lastPathComponent)"]
+                + Self.problems(context.hub, context.document.config)).joined(separator: " / ")
         } catch {
             context.status.message = "読み込めなかった: \(error)"
         }

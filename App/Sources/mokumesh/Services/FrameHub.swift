@@ -18,6 +18,8 @@ import QuartzCore
 @MainActor
 final class FrameHub {
     let renderer: Renderer?
+    /// 設定が使うモデル。設定が変わるたびに `AppDelegate` がそろえる。
+    let models: ModelLibrary
     private lazy var syphon: SyphonSources? = renderer.map { SyphonSources(device: $0.device) }
     /// テスト用の模様の絵。
     private lazy var patterns: TestPatternTextures? = renderer.map { TestPatternTextures(device: $0.device) }
@@ -44,6 +46,7 @@ final class FrameHub {
 
     init(renderer: Renderer?) {
         self.renderer = renderer
+        models = ModelLibrary(device: renderer?.device)
     }
 
     // MARK: - 受け手

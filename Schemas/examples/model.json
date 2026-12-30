@@ -1,0 +1,86 @@
+{
+  "channel" : "default",
+  "layers" : [
+    {
+      "id" : "box",
+      "input" : [
+        { "x" : 0, "y" : 0 },
+        { "x" : 1, "y" : 0 },
+        { "x" : 1, "y" : 1 },
+        { "x" : 0, "y" : 1 }
+      ],
+      "kind" : "surface",
+      "name" : "box",
+      "shape" : { "kind" : "model", "path" : "box.obj" },
+      "stream" : "main",
+      "visible" : true
+    }
+  ],
+  "outputs" : [
+    {
+      "display" : { "id" : 3, "name" : "EPSON PJ" },
+      "id" : "epson",
+      "regions" : [
+        {
+          "id" : "left",
+          "keystone" : [
+            { "x" : 0, "y" : 0 },
+            { "x" : 1, "y" : 0 },
+            { "x" : 1, "y" : 1 },
+            { "x" : 0, "y" : 1 }
+          ],
+          "name" : "left",
+          "placement" : { "height" : 1080, "width" : 1920, "x" : 0, "y" : 0 },
+          "rect" : { "height" : 1, "width" : 1, "x" : 0, "y" : 0 },
+          "view" : {
+            "kind" : "perspective",
+            "matrix" : [
+              [1.09735, -0.176923, 0.200339, 1.1961],
+              [-0.0976747, -1.86067, 0.139007, 2.58192],
+              [0.53843, -0.354079, -0.764671, 3.8031]
+            ],
+            "points" : [
+              { "image" : { "x" : 0.7189, "y" : 0.2366 }, "model" : { "x" : 1, "y" : 1, "z" : 1 } },
+              { "image" : { "x" : 0.6972, "y" : 0.7334 }, "model" : { "x" : 1, "y" : 0, "z" : 1 } },
+              { "image" : { "x" : 0.4543, "y" : 0.3205 }, "model" : { "x" : 0, "y" : 1, "z" : 1 } },
+              { "image" : { "x" : 0.4596, "y" : 0.8955 }, "model" : { "x" : 0, "y" : 0, "z" : 1 } },
+              { "image" : { "x" : 0.2955, "y" : 0.2091 }, "model" : { "x" : 0, "y" : 1, "z" : 0 } },
+              { "image" : { "x" : 0.3145, "y" : 0.6789 }, "model" : { "x" : 0, "y" : 0, "z" : 0 } },
+              { "image" : { "x" : 0.5308, "y" : 0.1564 }, "model" : { "x" : 1, "y" : 1, "z" : 0 } }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "display" : { "id" : 4, "name" : "NEC PJ" },
+      "id" : "nec",
+      "regions" : [
+        {
+          "id" : "right",
+          "keystone" : [
+            { "x" : 0, "y" : 0 },
+            { "x" : 1, "y" : 0 },
+            { "x" : 1, "y" : 1 },
+            { "x" : 0, "y" : 1 }
+          ],
+          "name" : "right",
+          "placement" : { "height" : 1080, "width" : 1920, "x" : 1920, "y" : 0 },
+          "rect" : { "height" : 1, "width" : 1, "x" : 0, "y" : 0 },
+          "view" : {
+            "kind" : "perspective",
+            "points" : [
+              { "image" : { "x" : 0.5, "y" : 0.3604 }, "model" : { "x" : 1, "y" : 1, "z" : 1 } },
+              { "image" : { "x" : 0.5, "y" : 0.8897 }, "model" : { "x" : 1, "y" : 0, "z" : 1 } },
+              { "image" : { "x" : 0.2924, "y" : 0.237 }, "model" : { "x" : 0, "y" : 1, "z" : 1 } },
+              { "image" : { "x" : 0.7076, "y" : 0.237 }, "model" : { "x" : 1, "y" : 1, "z" : 0 } },
+              { "image" : { "x" : 0.313, "y" : 0.6938 }, "model" : { "x" : 0, "y" : 0, "z" : 1 } },
+              { "image" : { "x" : 0.687, "y" : 0.6938 }, "model" : { "x" : 1, "y" : 0, "z" : 0 } }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "schemaVersion" : 3
+}
