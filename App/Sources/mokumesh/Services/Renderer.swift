@@ -106,8 +106,9 @@ final class Renderer {
         presented: (@Sendable (_ presentedTime: Double, _ frames: [SourceFrame]) -> Void)? = nil
     ) {
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer(),
-            let holding = encode(regions: regions, layers: layers, frames: frames, into: drawable.texture, on: commands)
+            let used = encode(regions: regions, layers: layers, frames: frames, into: drawable.texture, on: commands)
         else { return }
+        let holding = used.frames
         if let presented {
             drawable.addPresentedHandler { drawable in
                 presented(drawable.presentedTime, holding)
@@ -119,10 +120,33 @@ final class Renderer {
         commands.commit()
     }
 
-    /// 窓も表示装置も使わずに 1 枚描き、画素を読み戻す。描けなければ `nil`。
+    /// 1 枚描くのにかかったもの。
+    struct Cost {
+        /// 描いた層の数。領域ごとに数える。
+        let layerCount: Int
+        /// GPU の時間 (秒)。
+        let gpuTime: Double
+    }
+
+    /// 窓も表示装置も使わずに、画面と同じ処理 (`encode`) で `texture` へ 1 枚描く。描けなければ `nil`。
     ///
-    /// 画面と同じ形式の texture に、画面と同じ処理 (`encode`) で描く。GPU が描き終わるまで
-    /// 呼んだ側を待たせるので、画面に出し続ける道では使わない。
+    /// GPU が描き終わるまで呼んだ側を待たせるので、画面に出し続ける道では使わない。
+    ///
+    /// - Parameter texture: 描く先。形式は `drawablePixelFormat`。
+    func draw(
+        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
+        into texture: any MTLTexture
+    ) -> Cost? {
+        guard let commands = queue.makeCommandBuffer(),
+            let used = encode(regions: regions, layers: layers, frames: frames, into: texture, on: commands)
+        else { return nil }
+        commands.commit()
+        withExtendedLifetime(used.frames) { commands.waitUntilCompleted() }
+        guard commands.status == .completed else { return nil }
+        return Cost(layerCount: used.layerCount, gpuTime: commands.gpuEndTime - commands.gpuStartTime)
+    }
+
+    /// 窓も表示装置も使わずに 1 枚描き、画素を読み戻す。描けなければ `nil`。
     func image(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
         width: Int, height: Int
@@ -132,23 +156,20 @@ final class Renderer {
             pixelFormat: Self.drawablePixelFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
-        guard let texture = device.makeTexture(descriptor: descriptor), let commands = queue.makeCommandBuffer(),
-            let holding = encode(regions: regions, layers: layers, frames: frames, into: texture, on: commands)
+        guard let texture = device.makeTexture(descriptor: descriptor),
+            draw(regions: regions, layers: layers, frames: frames, into: texture) != nil
         else { return nil }
-        commands.commit()
-        withExtendedLifetime(holding) { commands.waitUntilCompleted() }
-        guard commands.status == .completed else { return nil }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         texture.getBytes(
             &bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         return ProjectionImage(width: width, height: height, bytes: bytes)
     }
 
-    /// `target` に領域を全部描く投入を積む。描いた絵を返すので、投入が終わるまで持ち続ける。
+    /// `target` に領域を全部描く投入を積む。描いた絵 (`frames`) は、投入が終わるまで持ち続ける。
     private func encode(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
         into target: any MTLTexture, on commands: any MTLCommandBuffer
-    ) -> [SourceFrame]? {
+    ) -> (frames: [SourceFrame], layerCount: Int)? {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
@@ -157,6 +178,7 @@ final class Renderer {
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         let drawableSize = SIMD2(Float(target.width), Float(target.height))
         var used: [SourceFrame] = []
+        var layerCount = 0
 
         encoder.setFragmentSamplerState(sampler, index: 0)
         for region in regions {
@@ -203,10 +225,11 @@ final class Renderer {
                     }
                 }
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                layerCount += 1
             }
         }
         encoder.endEncoding()
-        return used
+        return (used, layerCount)
     }
 
     private static func float(_ matrix: simd_double3x3) -> simd_float3x3 {
