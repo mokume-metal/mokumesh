@@ -21,8 +21,17 @@ public final class LinkSender: Sendable {
         public let index: UInt32
         nonisolated(unsafe) public let surface: IOSurfaceRef
 
+        /// 世代は受け手ごとに 1 から振られるので、受け手が入れ替わると同じ世代・同じ番号で
+        /// 別の面になる。同じ 1 枚かどうかは面の識別子まで見て決める。
         public static func == (lhs: Slot, rhs: Slot) -> Bool {
             lhs.generation == rhs.generation && lhs.index == rhs.index
+                && IOSurfaceGetID(lhs.surface) == IOSurfaceGetID(rhs.surface)
+        }
+
+        /// いまの面の組から借りたものか。前の受け手から借りたものなら `false`。
+        fileprivate func belongs(to surfaces: [IOSurfaceRef], generation: UInt32) -> Bool {
+            Int(index) < surfaces.count
+                && self == Slot(generation: generation, index: index, surface: surfaces[Int(index)])
         }
     }
 
@@ -163,8 +172,8 @@ public final class LinkSender: Sendable {
     /// 借りた面に書き終えたことを受け手へ知らせる。どのスレッドから呼んでもよい。
     public func publish(_ slot: Slot, frame: Int, time: Double, handedHostTime: UInt64) {
         let receiver = state.withLock { state -> mach_port_t? in
-            guard case .ready(let receiver, _, _, _, let generation, _, _) = state.phase,
-                generation == slot.generation
+            guard case .ready(let receiver, _, _, _, let generation, let surfaces, _) = state.phase,
+                slot.belongs(to: surfaces, generation: generation)
             else { return nil }
             return receiver
         }
@@ -188,7 +197,7 @@ public final class LinkSender: Sendable {
     public func abandon(_ slot: Slot) {
         state.withLock { state in
             guard case .ready(let receiver, let w, let h, let f, let generation, let surfaces, var free) = state.phase,
-                generation == slot.generation
+                slot.belongs(to: surfaces, generation: generation)
             else { return }
             free.insert(slot.index)
             state.phase = .ready(

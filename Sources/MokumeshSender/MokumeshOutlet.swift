@@ -17,7 +17,6 @@ final class MokumeshOutlet: Outlet {
     private var queue: (any MTLCommandQueue)?
     /// 受け手の面を包んだ texture。面の組が変わったら作り直す。
     private var textures: [UInt32: any MTLTexture] = [:]
-    private var texturesGeneration: UInt32?
 
     /// 発行口を作った回数。フレーム数によらず 1 のままであること。
     private(set) var queuesMade = 0
@@ -80,7 +79,6 @@ final class MokumeshOutlet: Outlet {
     func close() {
         link.close()
         textures = [:]
-        texturesGeneration = nil
     }
 
     // MARK: - 支度
@@ -95,12 +93,15 @@ final class MokumeshOutlet: Outlet {
     }
 
     private func texture(for slot: LinkSender.Slot, device: any MTLDevice) -> (any MTLTexture)? {
-        if texturesGeneration != slot.generation {
-            textures = [:]
-            texturesGeneration = slot.generation
-        }
-        if let texture = textures[slot.index] { return texture }
         let surface = slot.surface
+        if let texture = textures[slot.index] {
+            // 世代では見分けられない (受け手ごとに 1 から振られる)。包んだ面そのもので比べる
+            if let wrapped = texture.iosurface, IOSurfaceGetID(wrapped) == IOSurfaceGetID(surface) {
+                return texture
+            }
+            // 面の組ごと入れ替わっている。古い組の残りも手放す
+            textures = [:]
+        }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm, width: IOSurfaceGetWidth(surface),
             height: IOSurfaceGetHeight(surface), mipmapped: false)

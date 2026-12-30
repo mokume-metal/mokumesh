@@ -278,6 +278,45 @@ struct LinkTests {
         #expect(frame?.frame == 2)
     }
 
+    @Test("前の受け手から借りた面は、新しい受け手の同じ世代・同じ番号の面と取り違えない (#55)")
+    func slot_of_previous_receiver_is_not_mistaken() throws {
+        let channel = Self.channel()
+        let sender = try LinkSender(channel: channel)
+        defer { sender.close() }
+        let first = try LinkReceiver(channel: channel)
+        #expect(Self.connect(sender))
+        let old = try #require(sender.acquire())
+        first.close()
+        #expect(
+            Self.waitUntil {
+                sender.prepare(width: 8, height: 4, format: .rgba8DisplayP3)
+                return !sender.isReady
+            }, "受け手が居なくなったことに気付かない")
+
+        let second = try LinkReceiver(channel: channel)
+        defer { second.close() }
+        #expect(Self.connect(sender), "新しい受け手へ繋がらない")
+        let new = try #require(sender.acquire())
+        // 世代は受け手ごとに 1 から始まるので、番号だけでは見分けられない
+        #expect(new.generation == old.generation && new.index == old.index)
+        #expect(new != old, "別の受け手の面を同じ 1 枚とみなした")
+
+        // 前の受け手の面を戻しても、いま借りている面は空かない
+        sender.abandon(old)
+        let another = try #require(sender.acquire())
+        #expect(another.index != new.index, "借りている面をもう一度貸した")
+
+        // 前の受け手の面を知らせても、新しい受け手へは届かない
+        sender.publish(old, frame: 1, time: 0, handedHostTime: HostTime.now())
+        #expect(sender.counters.framesPublished == 0, "前の受け手の面を新しい受け手へ知らせた")
+        Self.fill(new.surface, with: 0xCAFE_F00D)
+        sender.publish(new, frame: 2, time: 0, handedHostTime: HostTime.now())
+        var frame: LinkFrame?
+        #expect(Self.waitUntil { frame = second.latest(); return frame != nil })
+        #expect(frame?.frame == 2)
+        #expect(frame.map { Self.firstPixel($0.surface) } == 0xCAFE_F00D)
+    }
+
     @Test("受け手が面を握ったまま居なくなっても、送り手は名乗り直さずに繋がりを畳む")
     func sender_notices_receiver_gone_while_starved() throws {
         // #10: 受け手が面を 3 枚とも握ったまま終わると、送り手には送るものが無く、
