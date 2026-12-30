@@ -2,7 +2,7 @@
 # (ローカルと CI の乖離を構造的に作らない。mokume の ADR-0001 原則 8)。
 
 .DEFAULT_GOAL := ci-check
-.PHONY: build test schemas reuse-lint ci-check dmg clean
+.PHONY: build test schemas reuse-lint ci-check gpu-time dmg clean
 
 # App/ はアプリの別のパッケージ (Syphon を引く。根の Package.swift の冒頭)
 build:
@@ -23,6 +23,11 @@ reuse-lint:
 	reuse lint
 
 ci-check: build test schemas reuse-lint ## CI と同一の検査 — push 前に通す
+
+# 領域の数を変えて、描くのにかかる GPU の時間とメモリを測る (#64)。ci-check には入れない —
+# 合否を決めない計測で、値は GPU に依る。debug の数字を根拠にしないよう release で組む
+gpu-time:
+	MOKUMESH_GPU_TIME=1 swift test --package-path App -c release -Xswiftc -enable-testing --filter RenderingCostTests
 
 # 配る DMG を dist/ に組む (ci-check には入れない — 検査ではなく配布物)。
 # CI の Release (.github/workflows/release.yml) も同じこれを呼ぶ。make dmg VERSION=0.1.0
