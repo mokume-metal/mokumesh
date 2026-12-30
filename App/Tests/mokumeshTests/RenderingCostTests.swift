@@ -64,12 +64,18 @@ struct RenderingCostTests {
         let frames = ["main": try picture.frame(for: renderer)]
         let regions = Self.regions(side: side)
         let layers = try Self.layers(content, regions: regions)
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: Renderer.drawablePixelFormat, width: 1920 * side, height: 1080 * side, mipmapped: false)
-        descriptor.usage = .renderTarget
-        descriptor.storageMode = .private
-        let target = try #require(renderer.device.makeTexture(descriptor: descriptor))
+        func makeTarget(width: Int, height: Int) throws -> any MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: Renderer.drawablePixelFormat, width: width, height: height, mipmapped: false)
+            descriptor.usage = .renderTarget
+            descriptor.storageMode = .private
+            return try #require(renderer.device.makeTexture(descriptor: descriptor))
+        }
+        let target = try makeTarget(width: 1920 * side, height: 1080 * side)
 
+        // 映像を送るのに使ったメモリが、測る間に返らないよう、先に小さく描いて片付けさせる
+        let small = try makeTarget(width: 64, height: 36)
+        for _ in 0..<20 { _ = renderer.draw(regions: regions, layers: layers, frames: frames, into: small) }
         let before = renderer.device.currentAllocatedSize
         var times: [Double] = []
         var layerCount = 0
