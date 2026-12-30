@@ -202,6 +202,31 @@ extension EditorSession {
         document.perform("表示装置を変える") { $0.updateOutput(output) { $0.display = display.reference } }
     }
 
+    /// 出力の画素の大きさ。割るときの基準で、出力のプレビューと同じ大きさになる。
+    public func pixelSize(of output: MappingConfig.Output) -> PixelSize {
+        let model = PaneScenes.outputModel(output, displays: displays)
+        return PixelSize(width: model.width, height: model.height)
+    }
+
+    /// 出力のいまの割り方。等分した並びでなければ `nil`。
+    public func splitGrid(of output: MappingConfig.Output) -> SplitGrid? {
+        let size = pixelSize(of: output)
+        return output.splitGrid(width: size.width, height: size.height)
+    }
+
+    /// 出力を行と列で等分し、領域ごとに 1 台のプロジェクタにする。台形補正と並べ方は引き継がないので、
+    /// 失うもの (`Output.splitLoss`) があれば、呼ぶ前に示して確かめる。
+    @discardableResult
+    public func splitOutput(_ id: MappingConfig.OutputID, into grid: SplitGrid) -> Bool {
+        guard let output = document.config.output(id) else { return false }
+        let size = pixelSize(of: output)
+        guard document.perform("出力を割る", { $0.splitOutput(id, into: grid, size: (size.width, size.height)) })
+        else { return false }
+        // 前の領域は無くなるので、選んでいたのが領域でも出力を選び直す
+        selection.select(.output(id))
+        return true
+    }
+
     public func renameRegion(_ id: MappingConfig.RegionID, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
