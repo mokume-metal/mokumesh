@@ -29,7 +29,7 @@ let package = Package(
     dependencies: [
         .package(path: ".."),
         // 計測のための送り手 (Examples/LatencyBench) だけが使う
-        .package(url: "https://github.com/mokume-metal/mokume.git", .upToNextMinor(from: "0.53.0")),
+        .package(url: "https://github.com/mokume-metal/mokume.git", .upToNextMinor(from: "0.58.0")),
     ],
     targets: [
         .binaryTarget(

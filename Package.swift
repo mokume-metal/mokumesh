@@ -25,7 +25,7 @@ let package = Package(
     ],
     dependencies: [
         // 0.x の間は minor で壊れうるので upToNextMinor で張る (mokume の ADR-0024 決定 9)
-        .package(url: "https://github.com/mokume-metal/mokume.git", .upToNextMinor(from: "0.53.0"))
+        .package(url: "https://github.com/mokume-metal/mokume.git", .upToNextMinor(from: "0.58.0"))
     ],
     targets: [
         .target(name: "MokumeshLinkC"),
