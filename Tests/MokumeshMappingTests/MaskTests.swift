@@ -23,6 +23,25 @@ struct MaskTests {
         #expect(!window(inverted: true).covers(outside))
     }
 
+    @Test("範囲のどこかを覆うときだけ映る")
+    func is_shown_only_where_it_covers() {
+        func shown(_ mask: MappingConfig.Mask, _ x: Double, _ y: Double, _ side: Double) -> Bool {
+            MappingConfig.Layer.mask(mask).isShown(in: .init(x: x, y: y, width: side, height: side))
+        }
+        // 窓の内側だけの範囲・窓の外だけの範囲・縁が通る範囲・窓を丸ごと含む範囲
+        #expect(!shown(window(), 30, 30, 20))
+        #expect(shown(window(inverted: true), 30, 30, 20))
+        #expect(shown(window(), 80, 80, 20))
+        #expect(!shown(window(inverted: true), 80, 80, 20))
+        for inverted in [false, true] {
+            #expect(shown(window(inverted: inverted), 60, 60, 40))
+            #expect(shown(window(inverted: inverted), 0, 0, 100))
+        }
+        var hidden = window()
+        hidden.visible = false
+        #expect(!shown(hidden, 80, 80, 20))
+    }
+
     @Test("凹んだ形は、凹みの中を外側として扱う")
     func concave_polygon_uses_even_odd() {
         // コの字 (右側の中央が凹む)

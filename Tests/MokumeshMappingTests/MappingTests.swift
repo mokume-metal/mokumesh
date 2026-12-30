@@ -199,7 +199,8 @@ struct MappingConfigTests {
             corners: MappingConfig.Quad.corners(of: .init(x: 0, y: 0, width: 100, height: 100)))
         let mapping = try #require(MappingConfig.mapping(surface: surface, region: region))
         func read(_ point: Point, bottomRowFirst: Bool) -> Point {
-            let p = mapping.surfaceToTexture(bottomRowFirst: bottomRowFirst) * SIMD3(point.x, point.y, 1)
+            let inputToTexture = ShapeVertex.inputToTexture(bottomRowFirst: bottomRowFirst)
+            let p = inputToTexture * mapping.surfaceToInput * SIMD3(point.x, point.y, 1)
             return Point(x: p.x / p.z, y: p.y / p.z)
         }
         func close(_ a: Point, _ b: Point) -> Bool { abs(a.x - b.x) < 1e-9 && abs(a.y - b.y) < 1e-9 }
@@ -210,6 +211,63 @@ struct MappingConfigTests {
         let middle = Point(x: 0.3, y: 0.8)
         let upright = read(middle, bottomRowFirst: false)
         #expect(close(read(middle, bottomRowFirst: true), Point(x: upright.x, y: 1 - upright.y)))
+    }
+
+    @Test("面を開いた三角形の頂点は、4 隅と切り取りの 4 隅に載る")
+    func surface_opens_into_triangles() throws {
+        let surface = MappingConfig.Surface(
+            name: "a",
+            input: [Point(x: 0.1, y: 0.05), Point(x: 0.7, y: 0.1), Point(x: 0.6, y: 0.4), Point(x: 0.2, y: 0.3)],
+            corners: [Point(x: 10, y: 0), Point(x: 90, y: 20), Point(x: 100, y: 80), Point(x: 0, y: 60)])
+        let triangles = try #require(surface.triangles)
+        func flat(_ p: SIMD3<Double>) -> Point { Point(x: p.x / p.z, y: p.y / p.z) }
+        #expect(triangles.count == 6)
+        for (vertex, corner) in zip(triangles, [0, 1, 2, 0, 2, 3]) {
+            #expect(vertex.stage.z > 0 && vertex.input.z > 0)
+            #expect(close(flat(vertex.stage), surface.corners[corner]))
+            #expect(close(flat(vertex.input), surface.input[corner]))
+        }
+        // 三角形の中も、同次座標のまま足せば面の射影変換と同じ位置になる
+        let middle = Point(x: 0.25, y: 0.75)
+        let weights = [(0, 0.25), (4, 0.25), (5, 0.5)]  // 左上・右下・左下
+        let stage = weights.reduce(SIMD3<Double>.zero) { $0 + triangles[$1.0].stage * $1.1 }
+        let input = weights.reduce(SIMD3<Double>.zero) { $0 + triangles[$1.0].input * $1.1 }
+        let placed = try #require(Homography(corners: surface.corners))
+        let cropped = try #require(Homography(corners: surface.input))
+        #expect(close(flat(stage), placed.apply(middle.x, middle.y)))
+        #expect(close(flat(input), cropped.apply(middle.x, middle.y)))
+    }
+
+    @Test("ステージから領域への行列は、領域からステージへの逆になる")
+    func stage_and_region_are_inverse() throws {
+        let region = MappingConfig.Region(
+            name: "a", placement: .init(x: 300, y: 40, width: 800, height: 600),
+            keystone: [Point(x: 0.1, y: 0), Point(x: 0.9, y: 0.2), Point(x: 1, y: 1), Point(x: 0, y: 0.8)])
+        let product = try #require(region.stageToRegion) * (try #require(region.regionToStage))
+        for (index, point) in [Point(x: 0.2, y: 0.3), Point(x: 0.9, y: 0.6)].enumerated() {
+            let p = product * SIMD3(point.x, point.y, 1)
+            #expect(close(Point(x: p.x / p.z, y: p.y / p.z), point), "\(index)")
+        }
+        // 受け持つ範囲の 4 隅は台形補正の 4 隅へ写る
+        let p = try #require(region.stageToRegion) * SIMD3(1100, 40, 1)
+        #expect(close(Point(x: p.x / p.z, y: p.y / p.z), Point(x: 0.9, y: 0.2)))
+    }
+
+    @Test(
+        "層は、受け持つ範囲と重なるときだけ映る",
+        arguments: [
+            // 斜めの面の外接矩形だけが範囲に掛かる / 角だけ入る / 縁が触れるだけ / 範囲を丸ごと含む
+            ([(180.0, 0.0), (300.0, 0.0), (300.0, 300.0), (0.0, 300.0)], false),
+            ([(90.0, 90.0), (200.0, 90.0), (200.0, 200.0), (90.0, 200.0)], true),
+            ([(100.0, 0.0), (200.0, 0.0), (200.0, 100.0), (100.0, 100.0)], false),
+            ([(-500.0, -500.0), (500.0, -500.0), (500.0, 500.0), (-500.0, 500.0)], true),
+        ])
+    func surface_is_shown_only_where_it_overlaps(corners: [(Double, Double)], shown: Bool) {
+        var surface = MappingConfig.Surface(name: "a", corners: corners.map { Point(x: $0.0, y: $0.1) })
+        let placement = MappingConfig.Rect(x: 0, y: 0, width: 100, height: 100)
+        #expect(MappingConfig.Layer.surface(surface).isShown(in: placement) == shown)
+        surface.visible = false
+        #expect(!MappingConfig.Layer.surface(surface).isShown(in: placement))
     }
 
     @Test("版 1 は版 2 に読み替わり、映る点が変わらない")
