@@ -9,8 +9,7 @@ build:
 	swift build
 	swift build --package-path App
 
-# App/ の検査は、AppKit に依存しない編集の論理 (MokumeshEditor) を主に持つ (ADR-0003 決定 4)。
-# 窓の組み立てのつなぎ目でしか確かめられないものだけを mokumeshTests に置く (窓が一瞬開く)
+# App/ の検査は、AppKit に依存しない編集の論理 (MokumeshEditor) だけを持つ (ADR-0003 決定 4)
 test:
 	swift test
 	swift test --package-path App
