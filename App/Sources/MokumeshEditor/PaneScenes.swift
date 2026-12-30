@@ -55,14 +55,14 @@ public enum PaneScenes {
 
     /// 出力のプレビューで見せるモデルの範囲 (表示装置の画素)。
     ///
-    /// 表示装置が繋がっていればその大きさ、無ければ領域が 1 つならその受け持つ範囲の大きさ、
-    /// それ以外は 1920×1080 (表示装置全体の縦横比が分からない)。
+    /// 表示装置が繋がっていればその大きさ、無ければ領域の受け持つ範囲から求めた全面の大きさ、
+    /// それも決まらなければ 1920×1080。
     public static func outputModel(_ output: MappingConfig.Output, displays: [DisplayInfo]) -> MappingConfig.Rect {
         if let display = DisplayInfo.find(output.display, in: displays) {
             return .init(x: 0, y: 0, width: display.pixelWidth, height: display.pixelHeight)
         }
-        if output.regions.count == 1, let placement = output.regions.first?.placement {
-            return .init(x: 0, y: 0, width: placement.width, height: placement.height)
+        if let size = output.stageSize {
+            return .init(x: 0, y: 0, width: size.width, height: size.height)
         }
         return .init(x: 0, y: 0, width: 1920, height: 1080)
     }

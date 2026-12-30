@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 mokume-metal
 // SPDX-License-Identifier: MIT
 
+import AppKit
 import MokumeshEditor
 import MokumeshMapping
 import SwiftUI
@@ -149,8 +150,79 @@ private struct OutputInspector: View {
                     LabeledContent(region.name, value: "\(Int(region.placement.width))×\(Int(region.placement.height))")
                 }
             }
+            SplitSection(context: context, output: output)
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 出力を行と列で割る。数を選んでから、ボタンで割る。
+private struct SplitSection: View {
+    let context: AppContext
+    let output: MappingConfig.Output
+    @State private var grid = SplitGrid(columns: 1, rows: 1)
+
+    /// 選べる列と行の数。
+    private static let choices = 1...16
+
+    private var session: EditorSession { context.session }
+
+    var body: some View {
+        let current = session.splitGrid(of: output)
+        let size = session.pixelSize(of: output)
+        let cells = grid.cells(width: size.width, height: size.height)
+        Section {
+            Stepper(value: $grid.columns, in: Self.choices) { LabeledContent("列", value: "\(grid.columns)") }
+                // 割った後と、取り消した後も、欄をいまの割り方に揃える
+                .onChange(of: current, initial: true) { _, new in
+                    if let new { grid = new }
+                }
+            Stepper(value: $grid.rows, in: Self.choices) { LabeledContent("行", value: "\(grid.rows)") }
+            LabeledContent("1 台の画素", value: cells.map { Self.sizes($0) } ?? "割れない")
+            Button(grid.count == 1 ? "1 台に戻す" : "\(grid.count) 台に割る") { context.requestSplit(output.id, into: grid) }
+                .disabled(cells == nil || grid == current)
+        } header: {
+            Text("分割")
+        } footer: {
+            Text("画面を分ける装置の割り方に合わせます。1 台あたりの画素数は、台数で割った分に減ります。")
+        }
+    }
+
+    /// 1 台の大きさ。割り切れなければ、1 画素違う大きさを「1365〜1366」と幅で書く。
+    private static func sizes(_ cells: [MappingConfig.Rect]) -> String {
+        func range(_ sides: [Double]) -> String {
+            let low = Int(sides.min() ?? 0), high = Int(sides.max() ?? 0)
+            return low == high ? "\(low)" : "\(low)〜\(high)"
+        }
+        return "\(range(cells.map(\.width)))×\(range(cells.map(\.height)))"
+    }
+}
+
+extension AppContext {
+    /// 出力を割る。手で決めたものが失われるときは、それを示して確かめてから割る。
+    func requestSplit(_ id: MappingConfig.OutputID, into grid: SplitGrid) {
+        guard let output = document.config.output(id) else { return }
+        let loss = output.splitLoss
+        if !loss.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "\(output.display.name) を割ると、次のものが失われます"
+            alert.informativeText = loss.explanation
+            alert.addButton(withTitle: "割る")
+            alert.addButton(withTitle: "キャンセル")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        session.splitOutput(id, into: grid)
+    }
+}
+
+extension SplitLoss {
+    /// 失うものを 1 行ずつ並べた説明。
+    var explanation: String {
+        var lines: [String] = []
+        if !keystones.isEmpty { lines.append("・台形補正: \(keystones.joined(separator: "、"))") }
+        if arrangement { lines.append("・ステージの上の並べ方とのりしろ") }
+        if !names.isEmpty { lines.append("・プロジェクタの名前: \(names.joined(separator: "、"))") }
+        return (lines + ["", "割った後でも「取り消す」で元に戻せます。"]).joined(separator: "\n")
     }
 }
 
