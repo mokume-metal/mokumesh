@@ -15,17 +15,22 @@ public enum TimeCode {
     public static let cellWidth = 16
     public static let cellHeight = 8
 
-    /// 面の上端から時刻を読む。面が狭すぎれば `nil`。
+    /// 絵の上端から時刻を読む。面が狭すぎれば `nil`。
     ///
-    /// - Parameter greenOffset: 1 画素の中で緑の成分が何バイト目か (RGBA でも BGRA でも 1)。
-    public static func read(_ surface: IOSurfaceRef, greenOffset: Int = 1) -> UInt64? {
+    /// - Parameters:
+    ///   - greenOffset: 1 画素の中で緑の成分が何バイト目か (RGBA でも BGRA でも 1)。
+    ///   - bottomRowFirst: 面の 1 行目が絵の下端か (Syphon)。専用の受け渡しの面は上端。
+    public static func read(
+        _ surface: IOSurfaceRef, greenOffset: Int = 1, bottomRowFirst: Bool = false
+    ) -> UInt64? {
         guard IOSurfaceGetWidth(surface) >= bits * cellWidth, IOSurfaceGetHeight(surface) >= cellHeight else {
             return nil
         }
         IOSurfaceLock(surface, .readOnly, nil)
         defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        let rowIndex = bottomRowFirst ? IOSurfaceGetHeight(surface) - 1 - cellHeight / 2 : cellHeight / 2
         let row = IOSurfaceGetBaseAddress(surface).assumingMemoryBound(to: UInt8.self)
-            + IOSurfaceGetBytesPerRow(surface) * (cellHeight / 2)
+            + IOSurfaceGetBytesPerRow(surface) * rowIndex
         let bytesPerPixel = IOSurfaceGetBytesPerElement(surface)
         var value: UInt64 = 0
         for bit in 0..<bits {

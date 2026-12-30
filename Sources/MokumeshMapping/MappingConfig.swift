@@ -375,6 +375,19 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             guard inside(surface) else { return nil }
             return project(surfaceToInput, surface)
         }
+
+        /// 面の中の位置 → texture の座標 (0〜1。1 行目が 0)。
+        ///
+        /// 映像の中の位置は左上が原点なので、1 行目が絵の上端の texture ではそのまま読める。
+        /// 1 行目が絵の下端の texture (Syphon) では、切り取った後の位置の上下を返す。
+        ///
+        /// - Parameter bottomRowFirst: texture の 1 行目が絵の下端か。
+        public func surfaceToTexture(bottomRowFirst: Bool) -> simd_double3x3 {
+            guard bottomRowFirst else { return surfaceToInput }
+            // 同次座標で (x, y, w) → (x, w − y, w)
+            let flip = simd_double3x3(columns: (SIMD3(1, 0, 0), SIMD3(0, -1, 0), SIMD3(0, 1, 1)))
+            return flip * surfaceToInput
+        }
     }
 
     /// 領域に面を描くための行列。4 隅のどれかが四角形を成さなければ `nil`。

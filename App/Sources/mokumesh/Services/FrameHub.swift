@@ -120,7 +120,7 @@ final class FrameHub {
         if let syphon {
             for (stream, frame) in syphon.pull(wanted) {
                 if isMeasuring, let surface = frame.texture.iosurface {
-                    frame.drawnHostTime = TimeCode.read(surface)
+                    frame.drawnHostTime = TimeCode.read(surface, bottomRowFirst: frame.bottomRowFirst)
                 }
                 frames[stream] = frame
             }

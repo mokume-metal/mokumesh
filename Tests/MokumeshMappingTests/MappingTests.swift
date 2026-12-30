@@ -187,6 +187,31 @@ struct MappingConfigTests {
         #expect(close(shrunk.inputPoint(atRegion: Point(x: 0.25, y: 0.25)), Point(x: 1.0 / 3, y: 1.0 / 3)))
     }
 
+    @Test("1 行目が下端の texture では、切り取った後の位置の上下だけが返る")
+    func bottom_row_first_texture_is_read_upside_down() throws {
+        // 上下にも左右にも偏った、射影の成分を持つ切り取り。切り取る前に返すと別の場所を読む
+        let input = [
+            Point(x: 0.1, y: 0.05), Point(x: 0.7, y: 0.1), Point(x: 0.6, y: 0.4), Point(x: 0.2, y: 0.3),
+        ]
+        let region = MappingConfig.Region(name: "wall", placement: .init(x: 0, y: 0, width: 100, height: 100))
+        let surface = MappingConfig.Surface(
+            name: "a", stream: "main", input: input,
+            corners: MappingConfig.Quad.corners(of: .init(x: 0, y: 0, width: 100, height: 100)))
+        let mapping = try #require(MappingConfig.mapping(surface: surface, region: region))
+        func read(_ point: Point, bottomRowFirst: Bool) -> Point {
+            let p = mapping.surfaceToTexture(bottomRowFirst: bottomRowFirst) * SIMD3(point.x, point.y, 1)
+            return Point(x: p.x / p.z, y: p.y / p.z)
+        }
+        func close(_ a: Point, _ b: Point) -> Bool { abs(a.x - b.x) < 1e-9 && abs(a.y - b.y) < 1e-9 }
+        for (corner, expected) in zip(MappingConfig.Quad.unit, input) {
+            #expect(close(read(corner, bottomRowFirst: false), expected))
+            #expect(close(read(corner, bottomRowFirst: true), Point(x: expected.x, y: 1 - expected.y)))
+        }
+        let middle = Point(x: 0.3, y: 0.8)
+        let upright = read(middle, bottomRowFirst: false)
+        #expect(close(read(middle, bottomRowFirst: true), Point(x: upright.x, y: 1 - upright.y)))
+    }
+
     @Test("版 1 は版 2 に読み替わり、映る点が変わらない")
     func version1_migrates_without_changing_the_picture() throws {
         let corners: [[String: Double]] = [
