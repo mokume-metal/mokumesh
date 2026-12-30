@@ -73,6 +73,12 @@ swift run --package-path App mokumesh --config mapping.json    # 操作窓を出
 swift run --package-path App mokumesh --window                 # 出力を表示装置ではなく普通の窓に出す (プロジェクタの無い手元で)
 ```
 
+窓を開かずに、投影の絵を出力ごとに PNG へ書き出すこともできる。映像の代わりに、格子と番号のテスト用の模様を使う。大きさは、領域が 1 つの出力なら受け持つ範囲、それ以外は 1920×1080 で、`--size` で選べる。
+
+```bash
+swift run --package-path App mokumesh --config mapping.json --render <フォルダ> --size 1920x1080
+```
+
 操作窓は、左に**階層** (入力・面・プロジェクタ)、中央に 4 つのペイン (入力・ステージ・プロジェクタ配置・出力)、右に **inspector** を並べる。階層・ペイン・inspector は同じ選択を見る。構造は [ADR-0003](docs/decisions/0003-editor-architecture.md) にある。
 
 1. 階層の左下の ＋ から「出力を足す」で、プロジェクタを繋いだ表示装置を選ぶ (表示装置が無い手元では「表示装置なし」)。面が無ければ、ステージを覆う面も 1 枚置かれる
