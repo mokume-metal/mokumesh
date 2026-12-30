@@ -174,7 +174,10 @@ struct SenderRoundTripTests {
 
         let outlet = try #require(plugin.outlet)
         #expect(outlet.queuesMade == 1, "フレームごとに発行口を作り直している")
-        #expect(outlet.texturesMade == LinkReceiver.surfaceCount, "面を包み直している")
+        // 使う面の枚数は、返るのが間に合うかで 1〜3 枚と動く。包むのは面ごとに 1 回まで
+        #expect(
+            (1...LinkReceiver.surfaceCount).contains(outlet.texturesMade),
+            "面を包み直している: \(outlet.texturesMade) 回")
         #expect(outlet.failure == nil, "転んだ: \(outlet.failure ?? "")")
         #expect(numbers == numbers.sorted(), "番号が逆に進んだ")
         #expect(Set(numbers).count == numbers.count, "同じ番号を 2 度受けた")
