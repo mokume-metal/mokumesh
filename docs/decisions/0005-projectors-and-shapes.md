@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
 
 採用 (2026-12-30・[#54](https://github.com/mokume-metal/mokumesh/issues/54))。ADR-0001 決定 5・決定 6 と、ADR-0002 決定 1・2 を一部改める。ADR-0004 は本体の名乗りを入力にする設計 ([#45](https://github.com/mokume-metal/mokumesh/issues/45)) の番号である。
 
-決定した形で、まだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
+決定 4 の中間の絵と仕上げ、決定 3 の三角形は実装した ([#64](https://github.com/mokume-metal/mokumesh/issues/64))。残りはまだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
 
 ## 文脈
 
@@ -66,7 +66,9 @@ SPDX-License-Identifier: MIT
 
 描画は main thread の外で行う。1 回の更新では、映像を 1 度だけ取り込み、その Mac のすべての出力が同じフレームを使う。
 
-**代償**: 台ごとに中間の絵を持つので、メモリと帯域が増える。1920×1080 の半精度で 1 枚約 17 MB になる。台数を変えて GPU の時間を測り、実際に描ける台数を示す。
+**代償**: 中間の絵を通すので、映る層が少ない場面では GPU の時間が少し増える。M3 Max で 1920×1080 を 9 台、壁 1 枚だけのとき、1 枚あたり約 0.28 ms が約 0.33 ms になった ([#64](https://github.com/mokume-metal/mokumesh/issues/64) で測った)。
+
+中間の絵は drawable と同じレンダーパスの 2 つ目の添付にし、タイルメモリだけに置く (`memoryless`)。メモリは増えない。仕上げが読めるのは同じ画素の値だけなので、周りの画素や別のパスから読む処理を足すときと、頂点が多すぎてタイルメモリに収まらないときは、1920×1080 の 1 台につき約 17 MB をメモリに置く。
 
 **退けた案**: 8 bit の drawable へ直接描くいまの形のまま、重みと補正を層ごとに掛ける。層の数だけ量子化が重なり、暗い所に段が出る。
 

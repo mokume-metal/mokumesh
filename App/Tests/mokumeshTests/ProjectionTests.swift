@@ -8,6 +8,7 @@ import Metal
 import MokumeshEditor
 import MokumeshMapping
 import Testing
+import simd
 
 @testable import mokumesh
 
@@ -157,6 +158,53 @@ struct ProjectionTests {
         try check(regions: regions, layers: [Self.wall, Self.box, mask], shown: [0, 1, 2])
     }
 
+    @Test("画素に揃わない縁で割っても、領域の間に隙間も重なりもできない")
+    func regions_with_fractional_edges() throws {
+        let regions = (0..<3).map { index in
+            Self.region(
+                rect: .init(x: Double(index) / 3, y: 0, width: 1.0 / 3, height: 0.7),
+                placement: .init(x: Double(index) * 600, y: 0, width: 720, height: 1080))
+        }
+        try check(regions: regions, layers: [Self.wall, Self.box], shown: [0, 1])
+    }
+
+    /// 台形補正を強く傾けると、受け持つ範囲の外の面は、投影の後ろ (同次座標の z が負) まで続く。
+    @Test("受け持つ範囲のはるか外まで続く面も、範囲の中は計算のとおりに映る")
+    func surface_reaches_behind_the_projection() throws {
+        let region = Self.region(
+            placement: .init(x: 800, y: 400, width: 480, height: 270),
+            keystone: Self.quad([(0.35, 0.1), (0.62, 0.12), (0.98, 0.93), (0.03, 0.9)]))
+        let huge = MappingConfig.Layer.surface(
+            .init(
+                id: .init("huge"), name: "huge", stream: "main",
+                corners: Self.quad([(-4000, -3000), (5200, -2600), (6000, 3500), (-3600, 4000)])))
+        let toRegion = try #require(region.stageToRegion)
+        #expect((toRegion * SIMD3(6000, 3500, 1)).z < 0)
+        try check(
+            regions: [region], layers: [huge], shown: [0],
+            pictures: ["main": Picture(route: .generated, width: 1280, height: 720)])
+    }
+
+    /// 1 枚重ねるごとに 8 bit へ丸めると、誤差が積もって許す差を越える。
+    ///
+    /// 映像は Syphon の読み方で渡す。`_srgb` の texture は GPU が読むときに線形の値を粗く丸めるので、
+    /// 暗い所ではその誤差が層の数だけ積もり、重ねる絵の精度を見られない。
+    @Test("暗い半透明の層を重ねても、丸めの誤差が積もらない")
+    func dark_translucent_layers_are_rounded_once() throws {
+        let layers = (0..<8).map { index in
+            MappingConfig.Layer.surface(
+                .init(
+                    id: .init("veil-\(index)"), name: "veil", stream: index % 2 == 0 ? "main" : "other",
+                    covering: Self.placement))
+        }
+        try check(
+            regions: [Self.region()], layers: layers, shown: Set(0..<8),
+            pictures: [
+                "main": Picture(route: .syphon, width: 256, height: 144, alpha: 20),
+                "other": Picture(route: .syphon, width: 256, height: 144, swapped: true, alpha: 20),
+            ])
+    }
+
     @Test("来た道ごとの読み方で、半透明の映像を下の層に重ねる", arguments: Picture.Route.allCases)
     func translucent_picture_is_read_by_route(route: Picture.Route) throws {
         try check(
@@ -165,6 +213,63 @@ struct ProjectionTests {
                 "main": Picture(route: .generated, width: 256, height: 144),
                 "other": Picture(route: route, width: 200, height: 160, swapped: true, alpha: 150),
             ])
+    }
+
+    // MARK: - 描く層
+
+    /// 1920×1080 を 2×2 に割った領域。
+    private static let quarters = (0..<4).map { index -> MappingConfig.Region in
+        let x = Double(index % 2), y = Double(index / 2)
+        return Self.region(
+            rect: .init(x: x / 2, y: y / 2, width: 0.5, height: 0.5),
+            placement: .init(x: x * 960, y: y * 540, width: 960, height: 540))
+    }
+
+    @Test("領域に映らない層は描かない")
+    func layers_outside_the_region_are_not_drawn() throws {
+        let renderer = try #require(Renderer())
+        let picture = Picture(route: .generated, width: 64, height: 64)
+        let frames = ["main": try picture.frame(for: renderer)]
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Renderer.drawablePixelFormat, width: 256, height: 144, mipmapped: false)
+        descriptor.usage = .renderTarget
+        let target = try #require(renderer.device.makeTexture(descriptor: descriptor))
+        func count(_ layers: [MappingConfig.Layer]) throws -> Int {
+            try #require(renderer.draw(regions: Self.quarters, layers: layers, frames: frames, into: target)).layerCount
+        }
+        let corner = MappingConfig.Layer.surface(
+            .init(
+                id: .init("corner"), name: "corner",
+                corners: Self.quad([(100, 80), (800, 120), (760, 500), (60, 450)])))
+        let hole = Self.quad([(1100, 100), (1300, 100), (1300, 300), (1100, 300)])
+        #expect(try count([corner]) == 1)
+        #expect(try count([Self.wall]) == 4)
+        #expect(try count([Self.wall, corner]) == 5)
+        #expect(try count([.mask(.init(name: "inside", inverted: true, points: hole))]) == 1)
+        #expect(try count([.mask(.init(name: "outside", points: hole))]) == 4)
+        // 映像の無い面は描かない
+        #expect(try count([Self.box]) == 0)
+    }
+
+    @Test("割った領域の画素は、隙間も重なりもなく並ぶ", arguments: [1, 1000, 1366, 1920, 3840], [2, 3, 7])
+    func region_pixels_tile_the_target(side: Int, parts: Int) {
+        var next = 0
+        for index in 0..<parts {
+            let rect = MappingConfig.Rect(
+                x: Double(index) / Double(parts), y: 0, width: 1 / Double(parts), height: 1)
+            guard let scissor = Renderer.scissor(rect, width: side, height: 10) else { continue }
+            #expect(scissor.x == next)
+            #expect(scissor.y == 0 && scissor.height == 10)
+            next = scissor.x + scissor.width
+        }
+        #expect(next == side)
+    }
+
+    @Test("描く先からはみ出した領域は、はみ出した所を除く")
+    func region_pixels_are_clipped_to_the_target() throws {
+        let zoomed = try #require(Renderer.scissor(.init(x: -1, y: 0.5, width: 4, height: 4), width: 100, height: 50))
+        #expect(zoomed.x == 0 && zoomed.y == 25 && zoomed.width == 100 && zoomed.height == 25)
+        #expect(Renderer.scissor(.init(x: 1, y: 0, width: 1, height: 1), width: 100, height: 50) == nil)
     }
 
     // MARK: - 設定の例
