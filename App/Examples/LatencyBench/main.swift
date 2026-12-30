@@ -43,7 +43,9 @@ final class SyphonBenchOutlet: Outlet {
             guard let server, let commands = queue?.makeCommandBuffer() else { return }
             server.publishFrameTexture(
                 texture, on: commands,
-                imageRegion: NSRect(x: 0, y: 0, width: texture.width, height: texture.height), flipped: false)
+                imageRegion: NSRect(x: 0, y: 0, width: texture.width, height: texture.height),
+                // Syphon の面は 1 行目が絵の下端。mokume の絵は上端なので返して渡す
+                flipped: true)
             // Syphon は publishFrameTexture の中で完了の知らせを足し、そこから公示する。知らせは
             // 足した順に呼ばれるので、後に足したこれが済めば公示も済んでいる
             publishing.enter()

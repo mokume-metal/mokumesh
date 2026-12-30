@@ -24,6 +24,9 @@ final class SourceFrame: @unchecked Sendable {
     let decodesInShader: Bool
     /// 色が不透明度で乗算済みか (Syphon の慣習)。専用の受け渡しは straight。
     let premultiplied: Bool
+    /// texture の 1 行目が絵の下端か (Syphon の規約。OpenGL の向き)。
+    /// 専用の受け渡しとアプリが作った絵は、1 行目が上端。
+    let bottomRowFirst: Bool
     /// 受け手が受け取った瞬間の host time。
     let arrivedHostTime: UInt64
     /// 送り手が名乗ったフレーム番号 (専用の受け渡しだけ)。
@@ -40,6 +43,7 @@ final class SourceFrame: @unchecked Sendable {
         self.texture = texture
         decodesInShader = false
         premultiplied = false
+        bottomRowFirst = false
         arrivedHostTime = link.arrivedHostTime
         frame = link.frame
         handedHostTime = link.handedHostTime
@@ -52,6 +56,7 @@ final class SourceFrame: @unchecked Sendable {
         self.texture = texture
         decodesInShader = false
         premultiplied = true
+        bottomRowFirst = false
         arrivedHostTime = 0
         frame = nil
         handedHostTime = nil
@@ -63,6 +68,7 @@ final class SourceFrame: @unchecked Sendable {
         self.texture = texture
         decodesInShader = true
         premultiplied = true
+        bottomRowFirst = true
         self.arrivedHostTime = arrivedHostTime
         frame = nil
         handedHostTime = nil
