@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 ## 状態
 
-採用 (2026-11-09)
+採用 (2026-11-09) / 決定 1・2 は [ADR-0005](0005-projectors-shapes-and-machines.md) (提案) が一部を改める
 
 ## 文脈
 
