@@ -9,8 +9,8 @@ import mokume
 /// 出口 — フレーム 1 枚を、受け手の用意した面へ写して知らせる。
 ///
 /// `OutputFrame.texture` は `receive` から戻ると次のフレームで上書きされるので、
-/// ここで受け手の面へ 1 回 blit する。CPU は GPU の完了を待たない。blit が終わった
-/// 知らせ (`addCompletedHandler`) の中で受け手へ FRAME を送る (ADR-0001 決定 3 の改訂)。
+/// ここで受け手の面へ 1 回 blit し、**写し終わるまで戻らない**。FRAME は blit が終わった
+/// 知らせ (`addCompletedHandler`) の中で受け手へ送る (ADR-0001 決定 3 の改訂)。
 final class MokumeshOutlet: Outlet {
     let link: LinkSender
 
@@ -73,6 +73,9 @@ final class MokumeshOutlet: Outlet {
                 }
             }
             commands.commit()
+            // 戻ると mokume は同じ texture へ次の絵を書く。mokume の投入は MTL4CommandQueue で、
+            // Metal はこの queue の読み取りとの順序を付けないので、CPU で待つ (#35)
+            commands.waitUntilCompleted()
             failure = nil
         }
     }

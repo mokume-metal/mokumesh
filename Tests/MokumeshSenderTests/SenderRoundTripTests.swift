@@ -95,6 +95,59 @@ struct SenderRoundTripTests {
             "受けた絵が組み込みの出口の絵と違う: \(differing) バイトが不一致")
     }
 
+    /// 全面をフレームごとに白と黒で塗り替えるスケッチ。別のフレームの画素が混じれば必ず見分けが付く。
+    final class FlickerSketch: Sketch {
+        static var settings: SketchSettings {
+            SketchSettings(width: 1920, height: 1080, title: "mokumesh flicker")
+        }
+        var plugins: [any Plugin] { Self.declared }
+        nonisolated(unsafe) static var declared: [any Plugin] = []
+
+        func draw() {
+            let level: Float = frameCount % 2 == 0 ? 1 : 0
+            background(.display(red: level, green: level, blue: level))
+        }
+    }
+
+    /// 間引いて拾った画素のうち、期待する明るさでないものの数。
+    private func strayPixels(in surface: IOSurfaceRef, expecting level: UInt8) -> Int {
+        IOSurfaceLock(surface, .readOnly, nil)
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        let rowBytes = IOSurfaceGetBytesPerRow(surface)
+        let base = IOSurfaceGetBaseAddress(surface).assumingMemoryBound(to: UInt8.self)
+        var stray = 0
+        for y in stride(from: 0, to: IOSurfaceGetHeight(surface), by: 8) {
+            for x in stride(from: 0, to: IOSurfaceGetWidth(surface), by: 8)
+            where base[y * rowBytes + x * 4] != level {
+                stray += 1
+            }
+        }
+        return stray
+    }
+
+    @Test("動く絵を送っても、届いた 1 枚に別のフレームの画素が混じらない (#35)")
+    func moving_picture_is_not_mixed_with_next_frame() throws {
+        let channel = "test-\(UUID().uuidString)"
+        let receiver = try LinkReceiver(channel: channel)
+        defer { receiver.close() }
+        FlickerSketch.declared = [MokumeshPlugin(sending: "main", channel: channel)]
+        defer { FlickerSketch.declared = [] }
+
+        var checked = 0
+        var mixed: [Int] = []
+        try HeadlessRun.with(FlickerSketch()) { runtime in
+            for _ in 0..<120 {
+                guard let frame = try advanceUntilArrived(runtime, receiver) else { break }
+                let stray = strayPixels(in: frame.surface, expecting: frame.frame % 2 == 0 ? 255 : 0)
+                if stray > 0 { mixed.append(frame.frame) }
+                checked += 1
+                frame.release()
+            }
+        }
+        #expect(checked == 120, "120 枚のうち \(checked) 枚しか届いていない")
+        #expect(mixed.isEmpty, "\(checked) 枚のうち \(mixed.count) 枚に別のフレームの画素が混じった: \(mixed)")
+    }
+
     @Test("長く回しても、発行口と面の texture を作り直さず、番号が順に進む")
     func long_run_reuses_resources() throws {
         let channel = "test-\(UUID().uuidString)"

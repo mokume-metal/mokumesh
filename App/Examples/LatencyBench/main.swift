@@ -49,6 +49,8 @@ final class SyphonBenchOutlet: Outlet {
                 lock.unlock()
             }
             commands.commit()
+            // 戻ると mokume が同じ texture へ次の絵を書くので、写し終わるまで待つ (#35)
+            commands.waitUntilCompleted()
         }
     }
 
