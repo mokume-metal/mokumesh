@@ -186,6 +186,9 @@ struct ProjectionTests {
     }
 
     /// 1 枚重ねるごとに 8 bit へ丸めると、誤差が積もって許す差を越える。
+    ///
+    /// 映像は Syphon の読み方で渡す。`_srgb` の texture は GPU が読むときに線形の値を粗く丸めるので、
+    /// 暗い所ではその誤差が層の数だけ積もり、重ねる絵の精度を見られない。
     @Test("暗い半透明の層を重ねても、丸めの誤差が積もらない")
     func dark_translucent_layers_are_rounded_once() throws {
         let layers = (0..<8).map { index in
@@ -197,8 +200,8 @@ struct ProjectionTests {
         try check(
             regions: [Self.region()], layers: layers, shown: Set(0..<8),
             pictures: [
-                "main": Picture(route: .generated, width: 256, height: 144, alpha: 20),
-                "other": Picture(route: .generated, width: 256, height: 144, swapped: true, alpha: 20),
+                "main": Picture(route: .syphon, width: 256, height: 144, alpha: 20),
+                "other": Picture(route: .syphon, width: 256, height: 144, swapped: true, alpha: 20),
             ])
     }
 
