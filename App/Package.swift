@@ -56,6 +56,15 @@ let package = Package(
                 "Syphon",
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]),
+        // アプリの部品のうち、AppKit か Metal を使うので MokumeshEditor に置けないもの
+        .testTarget(
+            name: "mokumeshTests",
+            dependencies: [
+                "mokumesh", "MokumeshEditor",
+                .product(name: "MokumeshLink", package: root),
+                .product(name: "MokumeshMapping", package: root),
+            ],
+            swiftSettings: [.swiftLanguageMode(.v6)]),
         // 専用の受け渡しと Syphon の遅れを並べて測る
         .executableTarget(
             name: "LatencyBench",
