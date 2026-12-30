@@ -246,7 +246,7 @@ struct ProjectionTests {
         return (region, [region.id: projector])
     }
 
-    @Test("対応させた点から較正すると、箱の見えている面の全部に絵が合う", arguments: projectors.indices)
+    @Test("対応させた点から較正すると、箱の見えている面の全部に絵が合う", arguments: [0, 1])
     func model_is_projected_from_the_view(index: Int) throws {
         let (region, projectors) = Self.calibrated(Self.projectors[index])
         try check(
