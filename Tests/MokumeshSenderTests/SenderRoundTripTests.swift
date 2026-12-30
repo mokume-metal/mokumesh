@@ -95,29 +95,6 @@ struct SenderRoundTripTests {
             "受けた絵が組み込みの出口の絵と違う: \(differing) バイトが不一致")
     }
 
-    @Test("送り手を動かしたまま受け手を立て直しても、届いた絵が組み込みの出口の絵と一致する (#55)")
-    func frame_matches_after_receiver_restarts() throws {
-        let channel = "test-\(UUID().uuidString)"
-        FlatSketch.declared = [MokumeshPlugin(sending: "main", channel: channel)]
-        defer { FlatSketch.declared = [] }
-
-        try HeadlessRun.with(FlatSketch()) { runtime in
-            for launch in 1...3 {
-                let receiver = try LinkReceiver(channel: channel)
-                defer { receiver.close() }
-                let frame = try #require(
-                    try advanceUntilArrived(runtime, receiver), "\(launch) 回目の受け手に届かない")
-                defer { frame.release() }
-                let expected = try runtime.displayImage()
-                let arrived = bytes(of: frame.surface)
-                let differing = zip(arrived, expected.bytes).filter { $0 != $1 }.count
-                #expect(
-                    arrived.count == expected.bytes.count && differing == 0,
-                    "\(launch) 回目の受け手に届いた絵が違う: \(differing) バイトが不一致")
-            }
-        }
-    }
-
     @Test("長く回しても、発行口と面の texture を作り直さず、番号が順に進む")
     func long_run_reuses_resources() throws {
         let channel = "test-\(UUID().uuidString)"
@@ -149,5 +126,28 @@ struct SenderRoundTripTests {
         #expect(numbers == numbers.sorted(), "番号が逆に進んだ")
         #expect(Set(numbers).count == numbers.count, "同じ番号を 2 度受けた")
         #expect(numbers.count > 200, "300 フレームのうち \(numbers.count) 枚しか受けていない")
+    }
+
+    @Test("送り手を動かしたまま受け手を立て直しても、届いた絵が組み込みの出口の絵と一致する (#55)")
+    func frame_matches_after_receiver_restarts() throws {
+        let channel = "test-\(UUID().uuidString)"
+        FlatSketch.declared = [MokumeshPlugin(sending: "main", channel: channel)]
+        defer { FlatSketch.declared = [] }
+
+        try HeadlessRun.with(FlatSketch()) { runtime in
+            for launch in 1...3 {
+                let receiver = try LinkReceiver(channel: channel)
+                defer { receiver.close() }
+                let frame = try #require(
+                    try advanceUntilArrived(runtime, receiver), "\(launch) 回目の受け手に届かない")
+                defer { frame.release() }
+                let expected = try runtime.displayImage()
+                let arrived = bytes(of: frame.surface)
+                let differing = zip(arrived, expected.bytes).filter { $0 != $1 }.count
+                #expect(
+                    arrived.count == expected.bytes.count && differing == 0,
+                    "\(launch) 回目の受け手に届いた絵が違う: \(differing) バイトが不一致")
+            }
+        }
     }
 }
