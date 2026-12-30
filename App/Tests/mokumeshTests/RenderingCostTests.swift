@@ -8,9 +8,9 @@ import Testing
 
 @testable import mokumesh
 
-/// 領域の数を変えて、1 枚描くのにかかる GPU の時間とメモリを測る (`make gpu-time`)。
+/// 領域と出力の数を変えて、描くのにかかる時間とメモリを測る (`make gpu-time`)。
 ///
-/// 1 行に、内容・領域の数・描いた層の数・GPU の時間 (ms) の最小と中央値と 99 パーセンタイル・確保した
+/// 領域の数を変えるほうは 1 行に、内容・領域の数・描いた層の数・GPU の時間 (ms) の最小と中央値と 99 パーセンタイル・確保した
 /// メモリの変化 (MB) を出す。値は GPU に依るので、合否には使わない。
 ///
 /// メモリの変化には、どの描き方でも同じだけの負のずれ (1920×1080 の映像 1 枚分ほど) が載る。
@@ -90,5 +90,67 @@ struct RenderingCostTests {
                 + String(
                     format: "%.3f | %.3f | %.3f | %.1f |", times[0], times[times.count / 2],
                     times[times.count * 99 / 100], memory))
+    }
+
+    /// 1 回の更新で 1920×1080 の出力を `count` 個描き終えるまでの時間を測る。
+    ///
+    /// 出力ごとに隣と 200 画素重なる範囲を受け持ち、層は全部の出力で同じものを使う。1 行に、内容・出力の数・
+    /// 更新を配る時間 (ms) の中央値・すべての出力の GPU の処理が終わるまでの時間 (ms) の最小と中央値と
+    /// 99 パーセンタイルを出す。映像の受け取りと、画面に出るまでの待ちは含まない。
+    @Test("1920×1080 の出力を 1・2・4・9 個、1 回の更新で描く", arguments: Content.allCases, [1, 2, 4, 9])
+    func outputs_are_updated(content: Content, count: Int) throws {
+        let renderer = try #require(Renderer())
+        let frame = try Picture(route: .generated, width: 1920, height: 1080).frame(for: renderer)
+        let regions = (0..<count).map { index in
+            MappingConfig.Region(
+                id: .init("region-\(index)"), name: "region-\(index)",
+                placement: .init(x: Double(index) * 1720, y: 0, width: 1920, height: 1080),
+                keystone: Self.quad([(0.02, 0.01), (0.99, 0.04), (0.97, 0.98), (0.01, 0.96)]))
+        }
+        let layers = try Self.layers(content, regions: regions)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Renderer.drawablePixelFormat, width: 1920, height: 1080, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .private
+
+        let loop = OutputLoop { ["main": frame] }
+        let finished = DispatchSemaphore(value: 0)
+        var scenes: [MappingConfig.OutputID: OutputScene] = [:]
+        for region in regions {
+            let id = MappingConfig.OutputID(region.name)
+            nonisolated(unsafe) let target = try #require(renderer.device.makeTexture(descriptor: descriptor))
+            let lane = OutputLane(label: region.name) {
+                return { update in
+                    _ = renderer.draw(
+                        regions: update.scene.regions, layers: update.scene.layers, frames: update.frames, into: target)
+                    finished.signal()
+                }
+            }
+            lane.setActive(true)
+            loop.attach(lane, to: id, on: 1)
+            scenes[id] = OutputScene(regions: [region], layers: layers)
+        }
+        loop.setScreens([1: 60])
+        loop.setScenes(scenes)
+
+        var handing: [Double] = [], whole: [Double] = []
+        for index in 0..<320 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            loop.refreshed(1, at: Double(index) / 60)
+            let handed = DispatchTime.now().uptimeNanoseconds
+            for _ in regions { try #require(finished.wait(timeout: .now() + 10) == .success) }
+            let end = DispatchTime.now().uptimeNanoseconds
+            // 初めの 20 回は GPU の動作周波数が上がりきらないので数えない
+            guard index >= 20 else { continue }
+            handing.append(Double(handed - start) / 1_000_000)
+            whole.append(Double(end - start) / 1_000_000)
+        }
+        handing.sort()
+        whole.sort()
+        print(
+            "| 更新 | \(content.rawValue) | \(count) | "
+                + String(
+                    format: "%.3f | %.3f | %.3f | %.3f |", handing[handing.count / 2], whole[0],
+                    whole[whole.count / 2], whole[whole.count * 99 / 100]))
     }
 }

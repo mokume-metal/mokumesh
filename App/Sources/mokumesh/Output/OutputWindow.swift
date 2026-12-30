@@ -16,14 +16,16 @@ final class OutputWindow: NSWindow {
     let target: OutputWindowTarget
     private let content: OutputContentView
 
-    /// - Parameter screen: 全画面ならその表示装置、窓なら置く表示装置。
+    /// - Parameters:
+    ///   - screen: 全画面ならその表示装置、窓なら置く表示装置。
+    ///   - presented: 提示の時刻を受け取る先 (計測)。
     init(
         outputID: MappingConfig.OutputID, target: OutputWindowTarget, screen: NSScreen, index: Int, context: AppContext,
-        onEscape: @escaping () -> Void
+        presented: (@Sendable (Double, [SourceFrame]) -> Void)?, onEscape: @escaping () -> Void
     ) {
         self.outputID = outputID
         self.target = target
-        content = OutputContentView(outputID: outputID, context: context, onEscape: onEscape)
+        content = OutputContentView(outputID: outputID, context: context, presented: presented, onEscape: onEscape)
         switch target {
         case .window:
             let size = NSSize(width: 960, height: 540)
@@ -52,11 +54,6 @@ final class OutputWindow: NSWindow {
 
     override var canBecomeKey: Bool { true }
 
-    var presented: (@Sendable (Double, [SourceFrame]) -> Void)? {
-        get { content.canvas.presented }
-        set { content.canvas.presented = newValue }
-    }
-
     func refreshTitle(_ config: MappingConfig) {
         guard case .window = target, let output = config.output(outputID) else { return }
         title = "mokumesh 出力: \(output.display.name)"
@@ -68,7 +65,7 @@ final class OutputWindow: NSWindow {
 /// 出力の窓の中身。Metal の層に描き、台形補正の目印を別の層に重ねる。
 @MainActor
 private final class OutputContentView: NSView {
-    let canvas: MetalCanvasView
+    let canvas: OutputCanvasView
     private let outputID: MappingConfig.OutputID
     private unowned let context: AppContext
     private let onEscape: () -> Void
@@ -81,21 +78,20 @@ private final class OutputContentView: NSView {
     private var session: EditorSession { context.session }
     private var regions: [MappingConfig.Region] { context.document.config.output(outputID)?.regions ?? [] }
 
-    init(outputID: MappingConfig.OutputID, context: AppContext, onEscape: @escaping () -> Void) {
+    init(
+        outputID: MappingConfig.OutputID, context: AppContext,
+        presented: (@Sendable (Double, [SourceFrame]) -> Void)?, onEscape: @escaping () -> Void
+    ) {
         self.outputID = outputID
         self.context = context
         self.onEscape = onEscape
-        canvas = MetalCanvasView(hub: context.hub)
+        canvas = OutputCanvasView(outputID: outputID, hub: context.hub, presented: presented)
         super.init(frame: .zero)
         wantsLayer = true
         addSubview(canvas)
         layer?.addSublayer(overlay)
-        canvas.scene = { [weak self] _ in
-            guard let self, let output = context.document.config.output(outputID) else { return nil }
-            self.refreshOverlayIfNeeded()
-            let content = context.session.content(for: output)
-            return RenderScene(regions: output.regions, layers: content.layers, patterns: content.patterns)
-        }
+        // 絵は `OutputFeed` が渡す。ここでは目印だけを、設定か表示の入り切りが変わるたびに描き直す
+        followChanges { [weak self] in self?.refreshOverlayIfNeeded() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }

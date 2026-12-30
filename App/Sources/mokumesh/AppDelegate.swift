@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let arguments: Arguments
     private var context: AppContext?
     private var outputs: OutputWindowController?
+    private var feed: OutputFeed?
     private var workspace: WorkspaceWindowController?
 
     init(arguments: Arguments) {
@@ -53,15 +54,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.context = context
 
         // サービス → 編集の状態
-        hub.wanted = { [unowned session] in session.wantedStreams }
         hub.onStreamsChanged = { [unowned session] in session.setAvailableStreams($0) }
         hub.onSizeChanged = { [unowned session] in session.setStreamSize($1, for: $0) }
-        displays.onChange = { [unowned session] in session.setDisplays($0) }
+        displays.onChange = { [unowned session, unowned hub] in
+            session.setDisplays($0)
+            hub.screensChanged()
+        }
         hub.startReceiver(channel: config.channel)
         context.status.receiverError = hub.receiverError
         hub.watchStreams()
 
-        // 編集の状態 → 出力の窓
+        // 編集の状態 → 描く側と、出力の窓
+        feed = OutputFeed(session: session, hub: hub)
         let outputs = OutputWindowController(context: context)
         self.outputs = outputs
         session.observePlan { [unowned outputs] in outputs.reconcile() }
