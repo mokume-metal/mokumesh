@@ -25,7 +25,9 @@ struct WorkspaceUndoTests {
     }
 
     private func send(_ item: NSMenuItem, in window: NSWindow) throws {
-        #expect((window.firstResponder ?? window).tryToPerform(try #require(item.action), with: item))
+        let action = try #require(item.action)
+        let sent = (window.firstResponder ?? window).tryToPerform(action, with: item)
+        #expect(sent)
         pump()
     }
 
@@ -52,7 +54,7 @@ struct WorkspaceUndoTests {
         pump()
 
         #expect(window.undoManager === context.undoManager)
-        #expect(try !isEnabled(undo, in: window))
+        #expect(try isEnabled(undo, in: window) == false)
 
         let empty = document.config
         let output = try #require(session.addOutput(display: nil))
@@ -76,7 +78,7 @@ struct WorkspaceUndoTests {
             try send(undo, in: window)
             #expect(document.config == expected)
         }
-        #expect(try !isEnabled(undo, in: window))
+        #expect(try isEnabled(undo, in: window) == false)
 
         #expect(try isEnabled(redo, in: window))
         try send(redo, in: window)
