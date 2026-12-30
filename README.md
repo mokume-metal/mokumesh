@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 [mokume](https://github.com/mokume-metal/mokume) で作った作品を、プロジェクタで平面や立体物へ投影するためのマッピングのソフト (macOS / Apple Silicon・Swift + Metal)。MadMapper のような有料の道具に頼らずに、mokume の作品を本番へ出せるようにする。
 
-> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) まで。メッシュ・ブレンド・3D はまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にある。
+> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) まで。メッシュ・ブレンド・3D はまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にあり、メッシュ・ブレンド・3D の形は [ADR-0005](docs/decisions/0005-projectors-and-shapes.md) で決めた。
 
 ## するもの
 
@@ -87,7 +87,7 @@ swift run --package-path App mokumesh --window                 # 出力を表示
 
 ### Syphon から映す
 
-Syphon の送り手 (他のアプリ・mokume-syphon を入れたスケッチ) は、階層の「入力」の節に `syphon:<アプリ名>/<サーバー名>` として並ぶ。面を選び、inspector の「映像」で選ぶとその面に映る。Syphon の慣習に従い、届いた色は乗算済みの alpha として扱う。
+Syphon の送り手 (他のアプリ・mokume-syphon を入れたスケッチ) は、階層の「入力」の節に `syphon:<アプリ名>/<サーバー名>` として並ぶ。面を選び、inspector の「映像」で選ぶとその面に映る。Syphon の慣習に従い、届いた色は乗算済みの alpha として、面は 1 行目が絵の下端 (OpenGL の向き) として扱う。上下を返さずに送る送り手 (mokume-syphon 0.4.0 以前など) の絵は逆さに映る。
 
 ### 遅れを測る
 
