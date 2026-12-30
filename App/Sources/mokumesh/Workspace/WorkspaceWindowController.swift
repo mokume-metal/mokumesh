@@ -26,6 +26,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.minSize = NSSize(width: 960, height: 600)
         window.tabbingMode = .disallowed
         window.toolbarStyle = .unified
+        super.init(window: window)
+        // 中身より先に入れる。SwiftUI の中身は載せたときに窓の undoManager を読み、そのとき delegate が
+        // 無いと、窓が自前の空の UndoManager を作って持ち続ける (後から delegate を入れても尋ねない。#36)
+        window.delegate = self
 
         let split = NSSplitViewController()
         let sidebar = NSSplitViewItem(sidebarWithViewController: Self.host(HierarchyView(context: context)))
@@ -41,8 +45,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         split.splitView.autosaveName = "mokumesh.workspace.split"
         window.contentViewController = split
         window.setContentSize(NSSize(width: 1440, height: 900))
-        super.init(window: window)
-        window.delegate = self
         let toolbar = NSToolbar(identifier: "mokumesh.workspace.toolbar")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
