@@ -28,6 +28,8 @@ final class SyphonBenchOutlet: Outlet {
     private let lock = NSLock()
     nonisolated(unsafe) private var gpuSeconds: Double = 0
     nonisolated(unsafe) private var gpuSamples = 0
+    /// 投入したが、完了の知らせがまだ済んでいないフレーム。`close()` が待つ。
+    private let publishing = DispatchGroup()
 
     func open() throws {}
 
@@ -44,17 +46,27 @@ final class SyphonBenchOutlet: Outlet {
                 imageRegion: NSRect(x: 0, y: 0, width: texture.width, height: texture.height),
                 // Syphon の面は 1 行目が絵の下端。mokume の絵は上端なので返して渡す
                 flipped: true)
+            // Syphon は publishFrameTexture の中で完了の知らせを足し、そこから公示する。知らせは
+            // 足した順に呼ばれるので、後に足したこれが済めば公示も済んでいる
+            publishing.enter()
             commands.addCompletedHandler { [self] buffer in
+                defer { publishing.leave() }
                 lock.lock()
                 gpuSeconds += buffer.gpuEndTime - buffer.gpuStartTime
                 gpuSamples += 1
                 lock.unlock()
             }
             commands.commit()
+            // 戻ると mokume が同じ texture へ次の絵を書くので、写し終わるまで待つ (#35)
+            commands.waitUntilCompleted()
         }
     }
 
+    /// 投入済みのフレームの公示が済むのを待ってから止める。`stop()` は公示を待たずに
+    /// 公示用のキューを手放すので、重なるとプロセスごと落ちる (#18)。GPU が答えないときに
+    /// 終了を止めないよう、待ちには期限を付ける。
     func close() {
+        _ = publishing.wait(timeout: .now() + 5)
         server?.stop()
         server = nil
     }
