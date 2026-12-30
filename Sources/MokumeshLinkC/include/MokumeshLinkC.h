@@ -42,7 +42,8 @@ typedef enum : uint32_t {
 typedef struct {
     uint32_t kind;
     uint32_t version;
-    /// 面の組の世代。HELLO を受けるたびに受け手が進める。古い世代の FRAME / RELEASE は捨てる
+    /// 面の組の世代。HELLO を受けるたびに受け手が進める。古い世代の FRAME / RELEASE は捨てる。
+    /// 送り手は世代だけで面の組を見分けるので、受け手が入れ替わっても重ならない値から始める
     uint32_t generation;
     uint32_t slot;
     uint32_t width;

@@ -17,10 +17,10 @@ import simd
 /// 隠れ、上の層はその上に重なる (`MappingConfig.layerShown(atRegion:in:)` と同じ結果)。`bgra8Unorm_srgb` の drawable へ線形の値で書く
 /// (層の色空間は Display P3)。
 ///
-/// | 来た道 | 読み方 | alpha |
-/// | --- | --- | --- |
-/// | 専用の受け渡し | 面を `rgba8Unorm_srgb` で読む (線形で補間される) | straight なので黒の上へ `rgb × a` |
-/// | Syphon | そのまま読み、断片で sRGB の曲線を外す | 乗算済み (Syphon の慣習) なので `rgb` をそのまま |
+/// | 来た道 | 読み方 | alpha | 1 行目 |
+/// | --- | --- | --- | --- |
+/// | 専用の受け渡し | 面を `rgba8Unorm_srgb` で読む (線形で補間される) | straight なので黒の上へ `rgb × a` | 絵の上端 |
+/// | Syphon | そのまま読み、断片で sRGB の曲線を外す | 乗算済み (Syphon の慣習) なので `rgb` をそのまま | 絵の下端 (Syphon の規約) なので、切り取った後の位置の上下を返す |
 @MainActor
 final class Renderer {
     static let drawablePixelFormat = MTLPixelFormat.bgra8Unorm_srgb
@@ -45,7 +45,7 @@ final class Renderer {
     struct SurfaceUniforms {
         var regionToPlacement: simd_float3x3
         var regionToSurface: simd_float3x3
-        var surfaceToInput: simd_float3x3
+        var surfaceToTexture: simd_float3x3
         /// 1: 断片で sRGB の曲線を外す / 2: 乗算済み
         var flags: UInt32
     }
@@ -132,7 +132,7 @@ final class Renderer {
                     var uniforms = SurfaceUniforms(
                         regionToPlacement: Self.float(mapping.regionToPlacement),
                         regionToSurface: Self.float(mapping.regionToSurface),
-                        surfaceToInput: Self.float(mapping.surfaceToInput),
+                        surfaceToTexture: Self.float(mapping.surfaceToTexture(bottomRowFirst: frame.bottomRowFirst)),
                         flags: (frame.decodesInShader ? 1 : 0) | (frame.premultiplied ? 2 : 0))
                     encoder.setRenderPipelineState(pipeline)
                     encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SurfaceUniforms>.stride, index: 0)
@@ -211,7 +211,7 @@ final class Renderer {
         struct SurfaceUniforms {
             float3x3 regionToPlacement;
             float3x3 regionToSurface;
-            float3x3 surfaceToInput;
+            float3x3 surfaceToTexture;
             uint flags;
         };
 
@@ -256,8 +256,8 @@ final class Renderer {
             // 受け持つ範囲の外と、面の外は描かない (下の層を残す)
             if (!project(u.regionToPlacement, in.region, placement)) discard_fragment();
             if (!project(u.regionToSurface, in.region, surface)) discard_fragment();
-            float3 input = u.surfaceToInput * float3(surface, 1);
-            float4 color = picture.sample(linear, input.xy / input.z);
+            float3 texel = u.surfaceToTexture * float3(surface, 1);
+            float4 color = picture.sample(linear, texel.xy / texel.z);
             if (u.flags & 1) color.rgb = decodeSRGB(color.rgb);
             float3 over = (u.flags & 2) ? color.rgb : color.rgb * color.a;
             return float4(over, color.a);

@@ -100,7 +100,9 @@ public final class LinkReceiver: Sendable {
 
     private struct State {
         var sessions: [String: Session] = [:]
-        var nextGeneration: UInt32 = 1
+        /// 受け手ごとに散らした値から始める。送り手は受け手が入れ替わっても生き続け、面の組を
+        /// 世代だけで見分けるので、決まった値から始めると前の受け手の面と取り違える (#55)
+        var nextGeneration = UInt32.random(in: 1...UInt32.max)
         var counters = Counters()
         var closed = false
     }
