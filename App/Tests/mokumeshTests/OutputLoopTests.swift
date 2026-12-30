@@ -178,8 +178,9 @@ struct OutputLoopTests {
         // この検査は main thread で走る。待つ間は main thread が止まり、run loop も回らない。
         // 120 Hz の表示装置で 100 ms に当たる 12 枚を待つ
         #expect(Thread.isMainThread)
-        try #require(recorder.waits(for: 1), "表示装置の知らせが来ない")
-        #expect(recorder.waits(for: recorder.drawn.count + 12))
+        // 仮想の表示装置しか無い CI では知らせがまばらに来るので、期限を長く取る
+        try #require(recorder.waits(for: 1, seconds: 60), "表示装置の知らせが来ない")
+        #expect(recorder.waits(for: recorder.drawn.count + 12, seconds: 60))
         withExtendedLifetime(clock) {}
     }
 }
