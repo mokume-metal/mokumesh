@@ -105,14 +105,57 @@ final class Renderer {
         into layer: CAMetalLayer,
         presented: (@Sendable (_ presentedTime: Double, _ frames: [SourceFrame]) -> Void)? = nil
     ) {
-        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer(),
+            let holding = encode(regions: regions, layers: layers, frames: frames, into: drawable.texture, on: commands)
+        else { return }
+        if let presented {
+            drawable.addPresentedHandler { drawable in
+                presented(drawable.presentedTime, holding)
+            }
+        }
+        commands.present(drawable)
+        // 投入が終わるまで絵を持つ。終わったら手放し、最後の持ち手が居なくなった面が送り手へ返る
+        commands.addCompletedHandler { _ in _ = holding }
+        commands.commit()
+    }
+
+    /// 窓も表示装置も使わずに 1 枚描き、画素を読み戻す。描けなければ `nil`。
+    ///
+    /// 画面と同じ形式の texture に、画面と同じ処理 (`encode`) で描く。GPU が描き終わるまで
+    /// 呼んだ側を待たせるので、画面に出し続ける道では使わない。
+    func image(
+        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
+        width: Int, height: Int
+    ) -> ProjectionImage? {
+        guard ProjectionImage.sides.contains(width), ProjectionImage.sides.contains(height) else { return nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.drawablePixelFormat, width: width, height: height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor), let commands = queue.makeCommandBuffer(),
+            let holding = encode(regions: regions, layers: layers, frames: frames, into: texture, on: commands)
+        else { return nil }
+        commands.commit()
+        withExtendedLifetime(holding) { commands.waitUntilCompleted() }
+        guard commands.status == .completed else { return nil }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(
+            &bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return ProjectionImage(width: width, height: height, bytes: bytes)
+    }
+
+    /// `target` に領域を全部描く投入を積む。描いた絵を返すので、投入が終わるまで持ち続ける。
+    private func encode(
+        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
+        into target: any MTLTexture, on commands: any MTLCommandBuffer
+    ) -> [SourceFrame]? {
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         pass.colorAttachments[0].storeAction = .store
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-        let drawableSize = SIMD2(Float(drawable.texture.width), Float(drawable.texture.height))
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        let drawableSize = SIMD2(Float(target.width), Float(target.height))
         var used: [SourceFrame] = []
 
         encoder.setFragmentSamplerState(sampler, index: 0)
@@ -163,17 +206,7 @@ final class Renderer {
             }
         }
         encoder.endEncoding()
-
-        let holding = used
-        if let presented {
-            drawable.addPresentedHandler { drawable in
-                presented(drawable.presentedTime, holding)
-            }
-        }
-        commands.present(drawable)
-        // 投入が終わるまで絵を持つ。終わったら手放し、最後の持ち手が居なくなった面が送り手へ返る
-        commands.addCompletedHandler { _ in _ = holding }
-        commands.commit()
+        return used
     }
 
     private static func float(_ matrix: simd_double3x3) -> simd_float3x3 {
