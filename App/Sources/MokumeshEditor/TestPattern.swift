@@ -14,7 +14,7 @@ public enum TestPattern {
         /// 絵の大きさ (受け持つ範囲の画素)。
         public var width: Int
         public var height: Int
-        /// 台の番号 (出力の並びの 1 始まり)。
+        /// 台の番号 (全部の出力の領域を並びの順に数えた、1 始まり)。
         public var number: Int
         /// 領域の名前。
         public var name: String
@@ -37,13 +37,13 @@ public enum TestPattern {
 
     /// 模様を出す出力の、描く層と模様の中身。
     ///
-    /// - Parameter number: 台の番号 (出力の並びの 1 始まり)。
-    public static func content(for output: MappingConfig.Output, number: Int) -> (
+    /// - Parameter firstNumber: 出力の最初の領域の、台の番号。続く領域は 1 ずつ増える。
+    public static func content(for output: MappingConfig.Output, firstNumber: Int) -> (
         layers: [MappingConfig.Layer], patterns: [String: Spec]
     ) {
         var layers: [MappingConfig.Layer] = []
         var patterns: [String: Spec] = [:]
-        for region in output.regions {
+        for (index, region) in output.regions.enumerated() {
             let stream = stream(for: region.id)
             layers.append(
                 .surface(
@@ -52,7 +52,7 @@ public enum TestPattern {
             patterns[stream] = Spec(
                 width: max(Int(region.placement.width.rounded()), 1),
                 height: max(Int(region.placement.height.rounded()), 1),
-                number: number, name: region.name)
+                number: firstNumber + index, name: region.name)
         }
         return (layers, patterns)
     }

@@ -216,8 +216,12 @@ struct PaneScenesTests {
         let displays = [DisplayInfo(id: 3, name: "分配器", pixelWidth: 3840, pixelHeight: 1080)]
         let model = PaneScenes.outputModel(output, displays: displays)
         #expect(model == .init(x: 0, y: 0, width: 3840, height: 1080))
-        // 繋がっていなければ、領域が 2 つなので 1920×1080
-        #expect(PaneScenes.outputModel(output, displays: []).width == 1920)
+        // 繋がっていなければ、領域の受け持つ範囲から求める (1920 画素が全面の半分)
+        #expect(PaneScenes.outputModel(output, displays: []) == model)
+        // 領域ごとに縮尺が違えば決まらない
+        var uneven = output
+        uneven.regions[1].placement.width = 1000
+        #expect(PaneScenes.outputModel(uneven, displays: []) == .init(x: 0, y: 0, width: 1920, height: 1080))
         // 横に余白が出る大きさ (領域の位置に枠の左端が足されることを見る)
         let viewport = Viewport(model: model, viewWidth: 800, viewHeight: 100)
         let scene = PaneScenes.output(output, layers: [], viewport: viewport)

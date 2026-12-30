@@ -93,7 +93,8 @@ public final class EditorSession {
         guard testPatterns.contains(output.id), let index = config.outputIndex(output.id) else {
             return (config.layers, [:])
         }
-        return TestPattern.content(for: output, number: index + 1)
+        let before = config.outputs[..<index].reduce(0) { $0 + $1.regions.count }
+        return TestPattern.content(for: output, firstNumber: before + 1)
     }
 
     // MARK: - 出し方
