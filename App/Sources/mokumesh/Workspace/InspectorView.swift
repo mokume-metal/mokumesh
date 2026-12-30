@@ -220,6 +220,7 @@ extension SplitLoss {
     var explanation: String {
         var lines: [String] = []
         if !keystones.isEmpty { lines.append("・台形補正: \(keystones.joined(separator: "、"))") }
+        if !views.isEmpty { lines.append("・モデルに合わせた視点: \(views.joined(separator: "、"))") }
         if arrangement { lines.append("・ステージの上の並べ方とのりしろ") }
         if !names.isEmpty { lines.append("・プロジェクタの名前: \(names.joined(separator: "、"))") }
         return (lines + ["", "割った後でも「取り消す」で元に戻せます。"]).joined(separator: "\n")

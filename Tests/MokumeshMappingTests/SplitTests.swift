@@ -140,6 +140,9 @@ struct SplitTests {
         #expect(
             edited.outputs[0].splitLoss
                 == SplitLoss(keystones: ["PJ 2"], arrangement: true, names: ["壁", "PJ 2"]))
+        edited.updateRegion(left) { $0.view = .init(points: []) }
+        #expect(edited.outputs[0].splitLoss.views == ["壁"])
+        #expect(!SplitLoss(views: ["壁"]).isEmpty)
     }
 
     @Test("並べ方を変えた出力を割り直すと、左上に、出力の画素の大きさで並べ直す")
