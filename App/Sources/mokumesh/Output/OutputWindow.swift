@@ -115,9 +115,8 @@ private final class OutputContentView: NSView {
 
     /// 領域の正規化した位置を、窓の座標 (左下原点の point) へ。
     private func viewPoint(_ point: Point, in region: MappingConfig.Region) -> CGPoint {
-        let x = (region.rect.x + point.x * region.rect.width) * bounds.width
-        let yFromTop = (region.rect.y + point.y * region.rect.height) * bounds.height
-        return CGPoint(x: x, y: bounds.height - yFromTop)
+        let position = KeystoneHandles.position(point, in: region, width: bounds.width, height: bounds.height)
+        return CGPoint(x: position.x, y: bounds.height - position.y)
     }
 
     /// 窓の座標を、領域の中の正規化した位置へ。
@@ -152,7 +151,7 @@ private final class OutputContentView: NSView {
             overlay.addSublayer(outline)
             for (cornerIndex, point) in points.enumerated() {
                 let handle = CAShapeLayer()
-                let size: CGFloat = 14
+                let size = CGFloat(KeystoneHandles.size)
                 handle.path = CGPath(
                     rect: CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size), transform: nil)
                 let isSelected = selected.map { $0.region == region.id && $0.corner == cornerIndex } ?? false
@@ -170,17 +169,10 @@ private final class OutputContentView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard session.showsKeystoneHandles else { return }
         let location = convert(event.locationInWindow, from: nil)
-        var nearest: (region: MappingConfig.RegionID, corner: Int, distance: CGFloat)?
-        for region in regions {
-            for (cornerIndex, corner) in region.keystone.enumerated() {
-                let point = viewPoint(corner, in: region)
-                let distance = hypot(point.x - location.x, point.y - location.y)
-                if distance < 32, distance < (nearest?.distance ?? .infinity) {
-                    nearest = (region.id, cornerIndex, distance)
-                }
-            }
-        }
-        selected = nearest.map { ($0.region, $0.corner) }
+        let hit = KeystoneHandles.hit(
+            Point(x: location.x, y: bounds.height - location.y), regions: regions, width: bounds.width,
+            height: bounds.height, isSelected: { session.selection.contains(.region($0)) })
+        selected = hit.map { ($0.region, $0.corner) }
         if let selected {
             session.selection.select(.region(selected.region))
             context.document.beginGesture("台形補正を動かす")
