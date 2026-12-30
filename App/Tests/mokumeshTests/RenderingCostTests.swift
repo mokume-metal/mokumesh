@@ -10,7 +10,11 @@ import Testing
 
 /// 領域の数を変えて、1 枚描くのにかかる GPU の時間とメモリを測る (`make gpu-time`)。
 ///
-/// 値は GPU に依るので、合否には使わない。
+/// 1 行に、内容・領域の数・描いた層の数・GPU の時間 (ms) の最小と中央値と 99 パーセンタイル・確保した
+/// メモリの変化 (MB) を出す。値は GPU に依るので、合否には使わない。
+///
+/// メモリの変化には、どの描き方でも同じだけの負のずれ (1920×1080 の映像 1 枚分ほど) が載る。
+/// 値そのものではなく、描き方を変えたときの差を読む。
 @MainActor
 @Suite(
     "描くのにかかる時間", .serialized,
@@ -64,18 +68,12 @@ struct RenderingCostTests {
         let frames = ["main": try picture.frame(for: renderer)]
         let regions = Self.regions(side: side)
         let layers = try Self.layers(content, regions: regions)
-        func makeTarget(width: Int, height: Int) throws -> any MTLTexture {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: Renderer.drawablePixelFormat, width: width, height: height, mipmapped: false)
-            descriptor.usage = .renderTarget
-            descriptor.storageMode = .private
-            return try #require(renderer.device.makeTexture(descriptor: descriptor))
-        }
-        let target = try makeTarget(width: 1920 * side, height: 1080 * side)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Renderer.drawablePixelFormat, width: 1920 * side, height: 1080 * side, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .private
+        let target = try #require(renderer.device.makeTexture(descriptor: descriptor))
 
-        // 映像を送るのに使ったメモリが、測る間に返らないよう、先に小さく描いて片付けさせる
-        let small = try makeTarget(width: 64, height: 36)
-        for _ in 0..<20 { _ = renderer.draw(regions: regions, layers: layers, frames: frames, into: small) }
         let before = renderer.device.currentAllocatedSize
         var times: [Double] = []
         var layerCount = 0
