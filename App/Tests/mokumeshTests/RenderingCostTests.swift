@@ -25,6 +25,9 @@ struct RenderingCostTests {
         case scene = "壁 + 台ごとの箱 + マスク"
     }
 
+    /// 全部の台で囲んで照らす立体。
+    private static let cube = TestSolid.box(.zero, SIMD3(1, 1, 1))
+
     private static func quad(_ points: [(Double, Double)]) -> [Point] { points.map { Point(x: $0.0, y: $0.1) } }
 
     /// 1920×1080 の台を、200 画素ずつ重ねて `side` × `side` に並べる。出力 1 つをその数に等分する。
@@ -64,10 +67,47 @@ struct RenderingCostTests {
     @Test("1920×1080 の領域を 1・4・9 個描く", arguments: Content.allCases, [1, 2, 3])
     func regions_are_drawn(content: Content, side: Int) throws {
         let renderer = try #require(Renderer())
-        let picture = Picture(route: .generated, width: 1920, height: 1080)
-        let frames = ["main": try picture.frame(for: renderer)]
         let regions = Self.regions(side: side)
         let layers = try Self.layers(content, regions: regions)
+        try measure(content.rawValue, regions: regions, layers: layers, side: side, renderer: renderer)
+        let config = MappingConfig(layers: layers, outputs: [.init(display: .init(name: "", id: 0), regions: regions)])
+        let blending: Blending = try #require(renderer.blending(for: config, models: [:]))
+        try measure(
+            "\(content.rawValue) (ブレンド)", regions: regions, layers: layers, side: side, renderer: renderer,
+            blending: blending)
+    }
+
+    /// 箱のまわりに台を等しい間隔で並べ、どの面も数台で照らす。
+    @Test("立体のモデルを、1920×1080 の領域 1・4・9 個で照らす", arguments: [1, 2, 3])
+    func solids_are_drawn(side: Int) throws {
+        let renderer = try #require(Renderer())
+        var regions = Self.regions(side: side)
+        for index in regions.indices {
+            let angle = Double(index) / Double(regions.count) * 2 * .pi
+            let projector = TestProjector(
+                eye: SIMD3(0.5 + 2.5 * cos(angle), 1.6, 0.5 + 2.5 * sin(angle)), target: SIMD3(0.5, 0.5, 0.5), focal: 1.4)
+            regions[index].view = .init(
+                points: Self.cube.vertices.map { .init(model: $0, image: projector.image($0)) })
+        }
+        let layers = try Self.layers(.wall, regions: regions) + [
+            .surface(.init(id: .init("cube"), name: "cube", shape: .model(path: "cube")))
+        ]
+        let models = ["cube": try Self.cube.model(for: renderer)]
+        try measure(
+            "壁 1 枚 + 立体", regions: regions, layers: layers, side: side, renderer: renderer, models: models)
+        let config = MappingConfig(layers: layers, outputs: [.init(display: .init(name: "", id: 0), regions: regions)])
+        let blending: Blending = try #require(renderer.blending(for: config, models: models))
+        try measure(
+            "壁 1 枚 + 立体 (ブレンド)", regions: regions, layers: layers, side: side, renderer: renderer, models: models,
+            blending: blending)
+    }
+
+    private func measure(
+        _ title: String, regions: [MappingConfig.Region], layers: [MappingConfig.Layer], side: Int, renderer: Renderer,
+        models: [String: RenderModel] = [:], blending: Blending? = nil
+    ) throws {
+        let picture = Picture(route: .generated, width: 1920, height: 1080)
+        let frames = ["main": try picture.frame(for: renderer)]
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: Renderer.drawablePixelFormat, width: 1920 * side, height: 1080 * side, mipmapped: false)
         descriptor.usage = .renderTarget
@@ -79,14 +119,16 @@ struct RenderingCostTests {
         var layerCount = 0
         // 初めの 20 枚は GPU の動作周波数が上がりきらないので数えない
         for index in 0..<320 {
-            let cost = try #require(renderer.draw(regions: regions, layers: layers, frames: frames, into: target))
+            let cost = try #require(
+                renderer.draw(
+                    regions: regions, layers: layers, frames: frames, models: models, blending: blending, into: target))
             layerCount = cost.layerCount
             if index >= 20 { times.append(cost.gpuTime * 1000) }
         }
         let memory = Double(renderer.device.currentAllocatedSize - before) / 1_000_000
         times.sort()
         print(
-            "| \(content.rawValue) | \(side * side) | \(layerCount) | "
+            "| \(title) | \(side * side) | \(layerCount) | "
                 + String(
                     format: "%.3f | %.3f | %.3f | %.1f |", times[0], times[times.count / 2],
                     times[times.count * 99 / 100], memory))

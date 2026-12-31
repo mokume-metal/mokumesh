@@ -109,7 +109,8 @@ struct OutputPane: View {
                 session.document.config.output(id).map { output in
                     let content = session.content(for: output)
                     return PaneScenes.output(
-                        output, layers: content.layers, patterns: content.patterns, viewport: viewport)
+                        output, layers: content.layers, patterns: content.patterns, isBlended: content.isBlended,
+                        viewport: viewport)
                 }
             }
         ) { viewport in

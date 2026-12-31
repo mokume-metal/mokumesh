@@ -10,13 +10,17 @@ public struct RenderScene: Equatable, Sendable {
     public var layers: [MappingConfig.Layer]
     /// 層が使う、テスト用の模様の映像 (映像の名前 → 中身)。描く側が絵を作って映像に混ぜる。
     public var patterns: [String: TestPattern.Spec]
+    /// 台の重なりをブレンドするか。
+    public var isBlended: Bool
 
     public init(
-        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:]
+        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:],
+        isBlended: Bool = false
     ) {
         self.regions = regions
         self.layers = layers
         self.patterns = patterns
+        self.isBlended = isBlended
     }
 }
 
@@ -79,7 +83,7 @@ public enum PaneScenes {
     /// 出力のプレビュー: 出力の窓に映るものを、表示装置の範囲 (`viewport.model`) ごと縮めて映す。
     public static func output(
         _ output: MappingConfig.Output, layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:],
-        viewport: Viewport
+        isBlended: Bool = false, viewport: Viewport
     ) -> RenderScene {
         RenderScene(
             regions: output.regions.map { region in
@@ -87,7 +91,7 @@ public enum PaneScenes {
                 placed.rect = viewport.normalized(regionFrame(region, viewport: viewport))
                 return placed
             },
-            layers: layers, patterns: patterns)
+            layers: layers, patterns: patterns, isBlended: isBlended)
     }
 
     /// 領域が出力のプレビューの中で占める枠 (point)。

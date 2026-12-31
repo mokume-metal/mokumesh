@@ -68,6 +68,7 @@
       "id" : "epson",
       "regions" : [
         {
+          "blend" : true,
           "id" : "left",
           "keystone" : [
             { "x" : 0.02, "y" : 0.01 },
@@ -99,6 +100,7 @@
       "id" : "nec",
       "regions" : [
         {
+          "blend" : true,
           "id" : "right",
           "keystone" : [
             { "x" : 0, "y" : 0 },

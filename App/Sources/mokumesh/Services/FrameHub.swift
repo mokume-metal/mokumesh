@@ -18,6 +18,8 @@ final class FrameHub {
     let renderer: Renderer?
     /// 設定が使うモデル。設定が変わるたびに `AppDelegate` がそろえる。
     let models: ModelLibrary
+    /// 設定のとおりに、台の重なりをブレンドする重み。設定かモデルが変わるたびに `OutputFeed` がそろえる。
+    private(set) var blending: Blending?
     let loop: OutputLoop
     private let intake: FrameIntake?
     private let syphon: SyphonSources?
@@ -172,6 +174,10 @@ final class FrameHub {
     }
 
     // MARK: - 絵
+
+    func updateBlending(_ config: MappingConfig) {
+        blending = renderer?.blending(for: config, models: models.models)
+    }
 
     /// テスト用の模様の絵。
     func patternFrames(for specs: [String: TestPattern.Spec]) -> [String: SourceFrame] {

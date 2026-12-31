@@ -38,6 +38,38 @@ struct ModelTests {
         #expect(front.contains { $0.position == SIMD3(0, 0, 1) && $0.point == Point(x: 0, y: 0.5) })
     }
 
+    @Test("面の向きは、箱の角では面ごとに分かれ、円柱の側面ではなめらかに続く")
+    func normals_are_smoothed_except_at_creases() throws {
+        let box = try ModelMesh(contentsOf: Self.box)
+        for (index, normal) in box.normals.enumerated() {
+            let first = index / 3 * 3
+            let corners = (first..<first + 3).map { box.positions[box.corners[$0].position] }
+            let face = simd_normalize(simd_cross(corners[1] - corners[0], corners[2] - corners[0]))
+            #expect(abs(abs(simd_dot(normal, face)) - 1) < 1e-12)
+        }
+
+        // 24 角柱の側面と上のふた。頂点の回る向きは、1 つおきに逆にする
+        let count = 24
+        var text = "vt 0 0\nvt 1 0\nvt 0 1\n"
+        for index in 0..<count {
+            let angle = Double(index) / Double(count) * 2 * .pi
+            text += "v \(cos(angle)) 0 \(sin(angle))\nv \(cos(angle)) 1 \(sin(angle))\n"
+        }
+        for index in 0..<count {
+            let a = index * 2 + 1, b = (index + 1) % count * 2 + 1
+            let side = [a, b, b + 1, a + 1]
+            text += "f " + (index % 2 == 0 ? side : side.reversed()).map { "\($0)/1" }.joined(separator: " ") + "\n"
+        }
+        text += "f " + (0..<count).map { "\($0 * 2 + 2)/1" }.joined(separator: " ") + "\n"
+        let column = try read(text)
+        for (index, normal) in column.normals.enumerated() {
+            let position = column.positions[column.corners[index].position]
+            let isLid = index >= count * 6
+            let expected = isLid ? SIMD3(0, 1, 0) : simd_normalize(SIMD3(position.x, 0, position.z))
+            #expect(abs(simd_dot(normal, expected)) > 0.997, "\(index)")
+        }
+    }
+
     private static let box = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().appendingPathComponent("../../Schemas/examples/box.obj").standardizedFileURL
 
