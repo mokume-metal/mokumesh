@@ -209,7 +209,6 @@ final class Renderer: @unchecked Sendable {
             guard let nearness = library.makeFunction(name: "nearnessKernel") else { return nil }
             nearnessPipeline = try device.makeComputePipelineState(function: nearness)
         } catch {
-            print("SHADER ERROR: \(error)")
             return nil
         }
         let samplerDescriptor = MTLSamplerDescriptor()
@@ -484,15 +483,17 @@ final class Renderer: @unchecked Sendable {
     private func setFragmentValues<Value>(
         _ values: [Value], index: Int, on encoder: any MTLRenderCommandEncoder
     ) -> Bool {
-        let length = MemoryLayout<Value>.stride * values.count
-        // setFragmentBytes は 4 KB まで
-        if length <= 4096 {
-            encoder.setFragmentBytes(values, length: length, index: index)
+        values.withUnsafeBytes { bytes in
+            guard let address = bytes.baseAddress else { return false }
+            // setFragmentBytes は 4 KB まで
+            if bytes.count <= 4096 {
+                encoder.setFragmentBytes(address, length: bytes.count, index: index)
+                return true
+            }
+            guard let buffer = device.makeBuffer(bytes: address, length: bytes.count) else { return false }
+            encoder.setFragmentBuffer(buffer, offset: 0, index: index)
             return true
         }
-        guard let buffer = device.makeBuffer(bytes: values, length: length) else { return false }
-        encoder.setFragmentBuffer(buffer, offset: 0, index: index)
-        return true
     }
 
     /// 領域が受け持つ画素。中心が領域に入る画素で、隣り合う領域の間に隙間も重なりも作らない。
