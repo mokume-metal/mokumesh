@@ -67,18 +67,23 @@ public enum PlacementEditing {
         }?.id
     }
 
-    /// 領域の keystone の 4 隅を、ステージの画素 (placement の中) へ写す。
+    /// 領域の keystone の 4 隅を、ステージの画素 (placement の中) へ写す。反転した領域では、映った幕の上の
+    /// 並びに合わせて返す。左にある隅が、いつも絵の左を動かす。
     public static func keystoneOnStage(_ region: MappingConfig.Region) -> [Point] {
         let placement = region.placement
         return region.keystone.map {
-            Point(x: placement.x + $0.x * placement.width, y: placement.y + $0.y * placement.height)
+            let x = region.flip.horizontal ? 1 - $0.x : $0.x
+            let y = region.flip.vertical ? 1 - $0.y : $0.y
+            return Point(x: placement.x + x * placement.width, y: placement.y + y * placement.height)
         }
     }
 
-    /// ステージの画素の差分を、領域の中の 0〜1 の差分へ。
-    public static func keystoneDelta(_ delta: Point, in placement: MappingConfig.Rect) -> Point {
+    /// ステージの画素の差分を、領域の中の 0〜1 の差分へ。`keystoneOnStage` と同じく、反転した向きは返す。
+    public static func keystoneDelta(_ delta: Point, in region: MappingConfig.Region) -> Point {
+        let placement = region.placement
         guard placement.width > 0, placement.height > 0 else { return Point(x: 0, y: 0) }
-        return Point(x: delta.x / placement.width, y: delta.y / placement.height)
+        let x = delta.x / placement.width, y = delta.y / placement.height
+        return Point(x: region.flip.horizontal ? -x : x, y: region.flip.vertical ? -y : y)
     }
 
     /// ペインで掴んだもの。

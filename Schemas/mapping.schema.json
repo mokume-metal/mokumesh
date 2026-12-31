@@ -133,6 +133,13 @@
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/region" }
+        },
+        "delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "default": 0,
+          "description": "How many refreshes of this display to hold its streams back, so that it lines up with projectors that show their picture late."
         }
       }
     },
@@ -160,6 +167,10 @@
           "$ref": "#/$defs/quad",
           "description": "Where the placement's top-left, top-right, bottom-right and bottom-left corners land, normalized within the region."
         },
+        "flip": {
+          "$ref": "#/$defs/flip",
+          "description": "Mirrors the placement inside the keystone, for projecting from behind a screen or hanging upside down. The keystone corners stay where they are, and so do 3D models, whose view already fixes where they land. Optional: without it, nothing is mirrored."
+        },
         "view": {
           "$ref": "#/$defs/view",
           "description": "Where this projector stands relative to the models. Optional: without it, the region shows no models."
@@ -169,6 +180,15 @@
           "default": true,
           "description": "Whether to dim this projector where others light the same point, so that together they are as bright as one (ADR-0005 decision 1). When false, the region is shown at full brightness and the others do not count it."
         }
+      }
+    },
+    "flip": {
+      "type": "object",
+      "required": ["horizontal", "vertical"],
+      "additionalProperties": false,
+      "properties": {
+        "horizontal": { "type": "boolean", "description": "Swaps left and right." },
+        "vertical": { "type": "boolean", "description": "Swaps top and bottom." }
       }
     },
     "view": {

@@ -47,7 +47,7 @@ extension MappingConfig.Region {
     /// ステージの画素を、領域の中の位置 (0〜1) へ写す行列 (同次座標)。`regionToStage` の逆。
     public var stageToRegion: simd_double3x3? {
         guard let keystone = Homography(corners: keystone) else { return nil }
-        return keystone.matrix * placement.fromUnit.inverse
+        return keystone.matrix * flip.matrix * placement.fromUnit.inverse
     }
 }
 

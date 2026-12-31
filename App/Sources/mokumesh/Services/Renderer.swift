@@ -19,7 +19,7 @@ import simd
 /// 3. `bgra8Unorm_srgb` の drawable へ線形の値で書く (層の色空間は Display P3)。8 bit に丸めるのは
 ///    ここの 1 回だけ
 ///
-/// ステージの層 (4 隅の面とマスク) は、受け持つ範囲と台形補正で映り、範囲の外には出ない。モデルの面は、
+/// ステージの層 (4 隅の面とマスク) は、受け持つ範囲と台形補正と反転で映り、範囲の外には出ない。モデルの面は、
 /// 領域の視点 (`MappingConfig.View`) で映り、領域の全体に出る。モデルは先に奥行きだけを描き、手前の面に
 /// 隠れない所だけに色を付ける。奥行きは層ごとに消すので、層どうしは奥行きに依らず並びの順に重なる。
 ///
@@ -647,6 +647,9 @@ final class Renderer: @unchecked Sendable {
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<ModelUniforms>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: model.vertexCount)
     }
+
+    /// 描画と同じ列で絵を写すもの。
+    func makeFrameCopies() -> FrameCopies { FrameCopies(device: device, queue: queue) }
 
     /// 専用の受け渡しの面を、`rgba8Unorm_srgb` の texture に包む。面の識別子で覚えておく。
     func texture(for frame: LinkFrame) -> (any MTLTexture)? {

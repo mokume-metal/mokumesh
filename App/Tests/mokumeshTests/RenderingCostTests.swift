@@ -155,7 +155,7 @@ struct RenderingCostTests {
         descriptor.usage = .renderTarget
         descriptor.storageMode = .private
 
-        let loop = OutputLoop { ["main": frame] }
+        let loop = OutputLoop(makeCopier: { renderer.makeFrameCopies().copy }, pull: { ["main": frame] })
         let finished = DispatchSemaphore(value: 0)
         var scenes: [MappingConfig.OutputID: OutputScene] = [:]
         for region in regions {

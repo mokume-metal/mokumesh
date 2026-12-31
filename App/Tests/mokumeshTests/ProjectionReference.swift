@@ -223,9 +223,13 @@ struct ProjectionReference {
             }
             let lit = region.keystone.map(onImage)
             let frame = MappingConfig.Quad.unit.map(onImage)
+            // 4 隅に映るステージの点。反転は、並びの左右・上下の組を入れ替える
+            var shown = MappingConfig.Quad.corners(of: region.placement)
+            if region.flip.horizontal { shown = [shown[1], shown[0], shown[3], shown[2]] }
+            if region.flip.vertical { shown = [shown[3], shown[2], shown[1], shown[0]] }
             return PlacedRegion(
                 frame: Self.path(frame), lit: Self.path(lit),
-                toStage: Self.projection(from: lit, to: MappingConfig.Quad.corners(of: region.placement)),
+                toStage: Self.projection(from: lit, to: shown),
                 layers: placed, projector: projectors[region.id],
                 toUnit: Self.projection(from: frame, to: MappingConfig.Quad.unit),
                 weight: { point in

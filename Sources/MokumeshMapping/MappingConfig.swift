@@ -260,11 +260,18 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         public var id: OutputID
         public var display: DisplayReference
         public var regions: [Region]
+        /// 映像を遅らせるフレームの数 (`delays`)。1 フレームは、この表示装置の更新 1 回。中で処理するために遅れて
+        /// 映るプロジェクタに、ほかの出力の方を合わせる。
+        public var delay: Int
 
-        public init(id: OutputID = .unique(), display: DisplayReference, regions: [Region]) {
+        /// 選べる遅延。
+        public static let delays = 0...8
+
+        public init(id: OutputID = .unique(), display: DisplayReference, regions: [Region], delay: Int = 0) {
             self.id = id
             self.display = display
             self.regions = regions
+            self.delay = delay
         }
 
         /// `id` は書かれていなくてよい (読んだあとで `decode` が振る)。
@@ -273,6 +280,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             id = try container.decodeIfPresent(OutputID.self, forKey: .id) ?? OutputID("")
             display = try container.decode(DisplayReference.self, forKey: .display)
             regions = try container.decode([Region].self, forKey: .regions)
+            delay = try container.decodeIfPresent(Int.self, forKey: .delay) ?? 0
         }
     }
 
@@ -290,6 +298,34 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         }
     }
 
+    /// 絵の反転。
+    public struct Flip: Codable, Hashable, Sendable {
+        /// 左右を入れ替えるか。
+        public var horizontal: Bool
+        /// 上下を入れ替えるか。
+        public var vertical: Bool
+
+        public init(horizontal: Bool = false, vertical: Bool = false) {
+            self.horizontal = horizontal
+            self.vertical = vertical
+        }
+
+        /// 0〜1 の範囲の中の位置を、反転した先へ写す行列 (同次座標)。逆も同じ行列になる。
+        public var matrix: simd_double3x3 {
+            var matrix = matrix_identity_double3x3
+            // 同次座標で x → w − x
+            if horizontal {
+                matrix.columns.0.x = -1
+                matrix.columns.2.x = 1
+            }
+            if vertical {
+                matrix.columns.1.y = -1
+                matrix.columns.2.y = 1
+            }
+            return matrix
+        }
+    }
+
     /// 領域 1 つ = プロジェクタ 1 台。
     public struct Region: Codable, Equatable, Sendable {
         public var id: RegionID
@@ -301,6 +337,9 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         /// 台形補正。受け持つ範囲の 4 隅 (左上・右上・右下・左下) を写す先で、
         /// 領域の中で 0〜1 に正規化する。
         public var keystone: [Point]
+        /// 受け持つ範囲の絵の反転。裏から映す台や、逆さに吊った台で使う。台形補正の 4 隅は動かさず、その中で
+        /// 返す。視点で映すモデルは、合わせた位置が実物で決まっているので返さない。
+        public var flip: Flip
         /// 立体のモデルを映す視点。無ければ、この領域にモデルは映らない。
         public var view: View?
         /// ほかのプロジェクタと重なる所を、合わせて 1 台分の明るさになるように弱めるか。切った領域は、
@@ -310,13 +349,14 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         public init(
             id: RegionID = .unique(), name: String, rect: Rect = .unit,
             placement: Rect = Rect(x: 0, y: 0, width: 1920, height: 1080), keystone: [Point] = Quad.unit,
-            view: View? = nil, blend: Bool = true
+            flip: Flip = Flip(), view: View? = nil, blend: Bool = true
         ) {
             self.id = id
             self.name = name
             self.rect = rect
             self.placement = placement
             self.keystone = keystone
+            self.flip = flip
             self.view = view
             self.blend = blend
         }
@@ -329,6 +369,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             rect = try container.decode(Rect.self, forKey: .rect)
             placement = try container.decode(Rect.self, forKey: .placement)
             keystone = try container.decode([Point].self, forKey: .keystone)
+            flip = try container.decodeIfPresent(Flip.self, forKey: .flip) ?? Flip()
             view = try container.decodeIfPresent(View.self, forKey: .view)
             blend = try container.decodeIfPresent(Bool.self, forKey: .blend) ?? true
         }
@@ -344,11 +385,17 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             return region
         }
 
+        /// 領域の中の位置 (0〜1) を、受け持つ範囲の中の位置 (0〜1) へ写す行列 (同次座標)。
+        /// 台形補正の外は、写した先が 0〜1 の外になる。
+        public var regionToPlacement: simd_double3x3? {
+            guard let keystone = Homography(corners: keystone) else { return nil }
+            return flip.matrix * keystone.inverse
+        }
+
         /// 領域の中の位置 (0〜1) を、ステージの画素へ写す行列 (同次座標)。
         /// 台形補正の外 (受け持つ範囲の外) は、写した先が `placement` の外になる。
         public var regionToStage: simd_double3x3? {
-            guard let keystone = Homography(corners: keystone) else { return nil }
-            return placement.fromUnit * keystone.inverse
+            regionToPlacement.map { placement.fromUnit * $0 }
         }
     }
 
@@ -417,7 +464,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
 
     /// 領域の中の位置から、面の切り取りの位置 (映像の中で 0〜1) へ写す行列を作る。
     public struct SurfaceMapping: Equatable, Sendable {
-        /// 領域の中の位置 → 台形補正を外した、受け持つ範囲の中の位置 (0〜1)。外なら映さない。
+        /// 領域の中の位置 → 台形補正と反転を外した、受け持つ範囲の中の位置 (0〜1)。外なら映さない。
         public var regionToPlacement: simd_double3x3
         /// 領域の中の位置 → 面の中の位置 (0〜1)。外なら描かない。
         public var regionToSurface: simd_double3x3
@@ -440,11 +487,10 @@ public struct MappingConfig: Codable, Equatable, Sendable {
 
     /// 領域に面を描くための行列。4 隅のどれかが四角形を成さなければ `nil`。
     public static func mapping(surface: Surface, region: Region) -> SurfaceMapping? {
-        guard let keystone = Homography(corners: region.keystone),
+        guard let regionToPlacement = region.regionToPlacement,
             let placed = Homography(corners: surface.corners),
             let input = Homography(corners: surface.input)
         else { return nil }
-        let regionToPlacement = keystone.inverse
         return SurfaceMapping(
             regionToPlacement: regionToPlacement,
             regionToSurface: placed.inverse * region.placement.fromUnit * regionToPlacement,
@@ -464,6 +510,8 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         case invalidSurface(name: String)
         /// モデルのファイルの場所が空の面がある。
         case invalidModelPath(name: String)
+        /// 遅延が `Output.delays` に無い出力がある。
+        case invalidDelay(output: String)
         /// 視点の行列が、立体を像へ写す形になっていない領域がある。
         case invalidView(region: String)
         /// 頂点が 3 つ未満のマスクがある。
@@ -472,7 +520,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         case duplicateID(String)
     }
 
-    /// JSON から読む。版 1 と版 2 は版 3 へ読み替える。書かれていない ID を振り、4 隅・範囲・マスク・
+    /// JSON から読む。版 1 と版 2 は版 3 へ読み替える。書かれていない ID を振り、4 隅・範囲・遅延・マスク・
     /// 視点・ID の重なりを確かめる。モデルのファイルは読まず、その場所もそのまま残す (`load`)。
     public static func decode(_ data: Data) throws -> MappingConfig {
         struct Version: Decodable { var schemaVersion: Int }
@@ -494,6 +542,9 @@ public struct MappingConfig: Codable, Equatable, Sendable {
     public func validate() throws {
         if let duplicate = firstDuplicateIdentifier() { throw LoadError.duplicateID(duplicate) }
         for output in outputs {
+            guard Output.delays.contains(output.delay) else {
+                throw LoadError.invalidDelay(output: output.display.name)
+            }
             for region in output.regions {
                 guard region.placement.width > 0, region.placement.height > 0 else {
                     throw LoadError.invalidPlacement(region: region.name)

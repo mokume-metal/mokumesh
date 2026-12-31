@@ -38,8 +38,11 @@ struct UpdatePacing {
 
     /// 表示装置が更新した。
     ///
-    /// - Returns: 取り込んで映すなら、更新の番号と、映す表示装置。取り込まないなら `nil`。
-    mutating func refreshed(_ id: UInt32, at time: Double) -> (number: Int, screens: Set<UInt32>)? {
+    /// - Returns: 取り込んで映すなら、更新の番号と、映す表示装置と、表示装置ごとの間隔 (何回の更新に 1 回
+    ///   映すか)。取り込まないなら `nil`。
+    mutating func refreshed(
+        _ id: UInt32, at time: Double
+    ) -> (number: Int, screens: Set<UInt32>, intervals: [UInt32: Int])? {
         guard var refreshed = screens[id] else { return nil }
         refreshed.lastRefresh = time
         refreshed.credit = min(refreshed.credit + 1, Screen.maximumCredit)
@@ -54,13 +57,13 @@ struct UpdatePacing {
 
         number += 1
         var due: Set<UInt32> = []
+        // 59.94 と 60 のような公称の端数は、整数の比と見なす
+        let intervals = screens.mapValues { max(Int(refreshed.rate / $0.rate + 0.1), 1) }
         for (other, screen) in screens where screen.credit > 0 {
-            // 59.94 と 60 のような公称の端数は、整数の比と見なす
-            let interval = max(Int(refreshed.rate / screen.rate + 0.1), 1)
-            guard number % interval == 0 else { continue }
+            guard let interval = intervals[other], number % interval == 0 else { continue }
             screens[other]?.credit -= 1
             due.insert(other)
         }
-        return (number, due)
+        return (number, due, intervals)
     }
 }

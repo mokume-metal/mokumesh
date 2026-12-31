@@ -61,6 +61,7 @@
   ],
   "outputs" : [
     {
+      "delay" : 0,
       "display" : {
         "id" : 3,
         "name" : "EPSON PJ"
@@ -69,6 +70,7 @@
       "regions" : [
         {
           "blend" : true,
+          "flip" : { "horizontal" : false, "vertical" : false },
           "id" : "left",
           "keystone" : [
             { "x" : 0.02, "y" : 0.01 },
@@ -93,6 +95,7 @@
       ]
     },
     {
+      "delay" : 0,
       "display" : {
         "id" : 4,
         "name" : "NEC PJ"
@@ -101,6 +104,7 @@
       "regions" : [
         {
           "blend" : true,
+          "flip" : { "horizontal" : false, "vertical" : false },
           "id" : "right",
           "keystone" : [
             { "x" : 0, "y" : 0 },

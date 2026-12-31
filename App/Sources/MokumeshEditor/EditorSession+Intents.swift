@@ -288,9 +288,9 @@ extension EditorSession {
     public func dragKeystoneCorner(
         _ id: MappingConfig.RegionID, corner: Int, from start: [Point], by delta: Point
     ) -> Bool {
-        guard let placement = document.config.region(id)?.placement,
+        guard let region = document.config.region(id),
             let moved = QuadDrag.corner(
-                start, corner, delta: PlacementEditing.keystoneDelta(delta, in: placement), bounds: .unit)
+                start, corner, delta: PlacementEditing.keystoneDelta(delta, in: region), bounds: .unit)
         else { return false }
         return document.perform("台形補正を動かす") { $0.updateRegion(id) { $0.keystone = moved } }
     }
@@ -298,6 +298,16 @@ extension EditorSession {
     /// ほかのプロジェクタと重なる所をブレンドするかを決める。
     public func setBlend(_ blend: Bool, for id: MappingConfig.RegionID) {
         document.perform(blend ? "ブレンドを入れる" : "ブレンドを切る") { $0.updateRegion(id) { $0.blend = blend } }
+    }
+
+    /// 領域の絵を反転する。台形補正の 4 隅と、モデルに合わせた視点は変えない。
+    public func setFlip(_ flip: MappingConfig.Flip, for id: MappingConfig.RegionID) {
+        document.perform("反転を変える") { $0.updateRegion(id) { $0.flip = flip } }
+    }
+
+    /// 出力の映像を遅らせるフレームの数を決める。`Output.delays` に無い数は採らない。
+    public func setDelay(_ delay: Int, for id: MappingConfig.OutputID) {
+        document.perform("遅延を変える") { $0.updateOutput(id) { $0.delay = delay } }
     }
 
     /// 領域の台形補正を外す。
