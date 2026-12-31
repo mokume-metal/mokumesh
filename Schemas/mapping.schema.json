@@ -163,6 +163,11 @@
         "view": {
           "$ref": "#/$defs/view",
           "description": "Where this projector stands relative to the models. Optional: without it, the region shows no models."
+        },
+        "blend": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether to dim this projector where others light the same point, so that together they are as bright as one (ADR-0005 decision 1). When false, the region is shown at full brightness and the others do not count it."
         }
       }
     },
