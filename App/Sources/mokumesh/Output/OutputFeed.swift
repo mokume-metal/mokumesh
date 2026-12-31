@@ -37,7 +37,8 @@ final class OutputFeed {
         for output in session.document.config.outputs {
             let content = session.content(for: output)
             scenes[output.id] = OutputScene(
-                regions: output.regions, layers: content.layers, patterns: hub.patternFrames(for: content.patterns))
+                regions: output.regions, layers: content.layers, patterns: hub.patternFrames(for: content.patterns),
+                models: hub.models.models)
         }
         hub.wanted = session.wantedStreams
         hub.loop.setScenes(scenes)

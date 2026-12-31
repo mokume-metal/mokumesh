@@ -4,8 +4,10 @@
 import AppKit
 import Foundation
 import Metal
+import MokumeshEditor
 import MokumeshMapping
 import Testing
+import os
 
 @testable import mokumesh
 
@@ -159,6 +161,39 @@ struct OutputLoopTests {
         try #require(hidden.waits(for: 1))
         #expect(hidden.drawn == [2])
         #expect(detached.drawn.isEmpty)
+    }
+
+    @MainActor
+    @Test("設定が使うモデルを読んだら、出力に渡す場面にも入る")
+    func loaded_models_reach_the_outputs() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "mokumesh-\(UUID().uuidString).obj")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(TestSolid.box(.zero, SIMD3(1, 1, 1)).obj.utf8).write(to: file)
+        let surface = MappingConfig.Surface(name: "box", stream: "main", shape: .model(path: file.path))
+        let output = MappingConfig.Output(id: Self.id(1), display: .init(name: "PJ", id: 1), regions: [])
+        let config = MappingConfig(layers: [.surface(surface)], outputs: [output])
+        let renderer = try #require(Renderer())
+        let hub = FrameHub(renderer: renderer)
+        let feed = OutputFeed(session: EditorSession(document: EditorDocument(config: config)), hub: hub)
+
+        // 描く列が受け取った、最後の場面が使うモデル
+        let loaded = OSAllocatedUnfairLock(initialState: Set<String>())
+        let lane = OutputLane(label: "models") {
+            return { update in loaded.withLock { $0 = Set(update.scene.models.keys) } }
+        }
+        lane.setActive(true)
+        hub.loop.setScreens([1: 60])
+        hub.loop.attach(lane, to: Self.id(1), on: 1)
+        hub.models.update(config)
+        try #require(hub.models.problems.isEmpty)
+
+        // 観測の知らせは main actor の次の番に届く
+        for update in 0..<1000 where loaded.withLock({ $0.isEmpty }) {
+            hub.loop.refreshed(1, at: Double(update) / 60)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(loaded.withLock { $0 } == [file.path])
+        withExtendedLifetime(feed) {}
     }
 
     @MainActor

@@ -12,12 +12,14 @@ import simd
 ///   (`Region.placement`) の外接矩形として求める (`stageBounds`)
 /// - **層** (`layers`): ステージに置く面とマスク。並びが描く順 (先が下)
 /// - **出力** (`outputs`): 「表示装置 → 領域 (=プロジェクタ)」の 2 段 (ADR-0001 決定 6)。
-///   領域はステージの `placement` の範囲を、`keystone` で台形補正して映す
+///   領域はステージの `placement` の範囲を、`keystone` で台形補正して映す。立体のモデルは、
+///   ステージを通さずに `view` で映す (ADR-0005 決定 2)
 ///
-/// 形式の正典は `Schemas/mapping.schema.json`。版 1 は読むときに版 2 へ読み替える。
+/// 形式の正典は `Schemas/mapping.schema.json`。版 1 と版 2 は読むときに版 3 へ読み替える。
+/// 欄や `kind` を足すだけなら、版は上げない。
 public struct MappingConfig: Codable, Equatable, Sendable {
     /// 形式の版。形を変えたら上げる。
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     public var schemaVersion: Int
     /// 受け手のチャンネル。
@@ -110,7 +112,38 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         }
     }
 
-    /// 面 1 つ。映像の一部 (`input`) を切り取り、ステージの四角形 (`corners`) へ歪めて置く。
+    /// 面の形。
+    public enum Shape: Codable, Equatable, Sendable {
+        /// ステージの四角形。ステージの画素で、左上・右上・右下・左下の順。
+        case quad([Point])
+        /// 立体のモデル (`ModelMesh`) のファイル。領域の視点 (`Region.view`) で映り、ステージには置かない。
+        case model(path: String)
+
+        private enum CodingKeys: String, CodingKey { case kind, corners, path }
+        private enum Kind: String, Codable { case quad, model }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            switch try container.decode(Kind.self, forKey: .kind) {
+            case .quad: self = .quad(try container.decode([Point].self, forKey: .corners))
+            case .model: self = .model(path: try container.decode(String.self, forKey: .path))
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .quad(let corners):
+                try container.encode(Kind.quad, forKey: .kind)
+                try container.encode(corners, forKey: .corners)
+            case .model(let path):
+                try container.encode(Kind.model, forKey: .kind)
+                try container.encode(path, forKey: .path)
+            }
+        }
+    }
+
+    /// 面 1 つ。映像の一部 (`input`) を切り取り、形 (`shape`) に載せる。
     public struct Surface: Codable, Equatable, Sendable {
         public var id: LayerID
         public var name: String
@@ -118,21 +151,39 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         public var stream: String
         /// 描くか。
         public var visible: Bool
-        /// 切り取る四角形。映像の中で 0〜1 に正規化し、左上・右上・右下・左下の順。
+        /// 切り取る四角形。映像の中で 0〜1 に正規化し、左上・右上・右下・左下の順。モデルでは、UV の
+        /// 0〜1 の範囲がここに載る。
         public var input: [Point]
-        /// 置く先の四角形。ステージの画素で、左上・右上・右下・左下の順。
-        public var corners: [Point]
+        public var shape: Shape
+
+        /// 4 隅の面の、置く先の四角形 (`Shape.quad`)。ほかの形では空で、変えても効かない。
+        public var corners: [Point] {
+            get { if case .quad(let corners) = shape { corners } else { [] } }
+            set { if case .quad = shape { shape = .quad(newValue) } }
+        }
+
+        /// モデルの面の、ファイルの場所 (`Shape.model`)。ほかの形なら `nil`。
+        public var modelPath: String? {
+            if case .model(let path) = shape { path } else { nil }
+        }
 
         public init(
             id: LayerID = .unique(), name: String, stream: String = "main", visible: Bool = true,
-            input: [Point] = Quad.unit, corners: [Point]
+            input: [Point] = Quad.unit, shape: Shape
         ) {
             self.id = id
             self.name = name
             self.stream = stream
             self.visible = visible
             self.input = input
-            self.corners = corners
+            self.shape = shape
+        }
+
+        public init(
+            id: LayerID = .unique(), name: String, stream: String = "main", visible: Bool = true,
+            input: [Point] = Quad.unit, corners: [Point]
+        ) {
+            self.init(id: id, name: name, stream: stream, visible: visible, input: input, shape: .quad(corners))
         }
 
         /// ステージの矩形をそのまま覆う面。
@@ -148,7 +199,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             stream = try container.decode(String.self, forKey: .stream)
             visible = try container.decode(Bool.self, forKey: .visible)
             input = try container.decode([Point].self, forKey: .input)
-            corners = try container.decode([Point].self, forKey: .corners)
+            shape = try container.decode(Shape.self, forKey: .shape)
         }
 
         /// 隅を 1 つ動かした面。四角形が裏返る・潰れる・凹むなら `nil`。
@@ -250,16 +301,20 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         /// 台形補正。受け持つ範囲の 4 隅 (左上・右上・右下・左下) を写す先で、
         /// 領域の中で 0〜1 に正規化する。
         public var keystone: [Point]
+        /// 立体のモデルを映す視点。無ければ、この領域にモデルは映らない。
+        public var view: View?
 
         public init(
             id: RegionID = .unique(), name: String, rect: Rect = .unit,
-            placement: Rect = Rect(x: 0, y: 0, width: 1920, height: 1080), keystone: [Point] = Quad.unit
+            placement: Rect = Rect(x: 0, y: 0, width: 1920, height: 1080), keystone: [Point] = Quad.unit,
+            view: View? = nil
         ) {
             self.id = id
             self.name = name
             self.rect = rect
             self.placement = placement
             self.keystone = keystone
+            self.view = view
         }
 
         /// `id` は書かれていなくてよい (読んだあとで `decode` が振る)。
@@ -270,6 +325,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             rect = try container.decode(Rect.self, forKey: .rect)
             placement = try container.decode(Rect.self, forKey: .placement)
             keystone = try container.decode([Point].self, forKey: .keystone)
+            view = try container.decodeIfPresent(View.self, forKey: .view)
         }
 
         /// 台形補正の隅を 1 つ動かした領域。四角形が裏返る・潰れる・凹むなら `nil` (動かさない)。
@@ -401,20 +457,25 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         case invalidPlacement(region: String)
         /// 切り取りか置く先の 4 隅が四角形を成さない面がある。
         case invalidSurface(name: String)
+        /// モデルのファイルの場所が空の面がある。
+        case invalidModelPath(name: String)
+        /// 視点の行列が、立体を像へ写す形になっていない領域がある。
+        case invalidView(region: String)
         /// 頂点が 3 つ未満のマスクがある。
         case invalidMask(name: String)
         /// 同じ ID が 2 度出てくる (層どうし・出力どうし・領域どうし)。
         case duplicateID(String)
     }
 
-    /// JSON から読む。版 1 は版 2 へ読み替える。書かれていない ID を振り、4 隅・範囲・マスク・
-    /// ID の重なりを確かめる。
+    /// JSON から読む。版 1 と版 2 は版 3 へ読み替える。書かれていない ID を振り、4 隅・範囲・マスク・
+    /// 視点・ID の重なりを確かめる。モデルのファイルは読まず、その場所もそのまま残す (`load`)。
     public static func decode(_ data: Data) throws -> MappingConfig {
         struct Version: Decodable { var schemaVersion: Int }
         let version = try JSONDecoder().decode(Version.self, from: data).schemaVersion
         var config: MappingConfig
         switch version {
         case 1: config = try JSONDecoder().decode(Version1.self, from: data).migrated()
+        case 2: config = try JSONDecoder().decode(Version2.self, from: data).migrated()
         case currentVersion: config = try JSONDecoder().decode(MappingConfig.self, from: data)
         default: throw LoadError.unsupportedVersion(version)
         }
@@ -435,13 +496,28 @@ public struct MappingConfig: Codable, Equatable, Sendable {
                 guard Homography(corners: region.keystone) != nil else {
                     throw LoadError.invalidCorners(region: region.name)
                 }
+                if let matrix = region.view?.matrix {
+                    let (x, y, z, _) = matrix.columns
+                    // 潰れた行列は、どの点も 1 本の線の上に写す
+                    guard abs(simd_double3x3(columns: (x, y, z)).determinant) > 0 else {
+                        throw LoadError.invalidView(region: region.name)
+                    }
+                }
             }
         }
         for layer in layers {
             switch layer {
             case .surface(let surface):
-                guard Homography(corners: surface.input) != nil, Homography(corners: surface.corners) != nil else {
+                guard Homography(corners: surface.input) != nil else {
                     throw LoadError.invalidSurface(name: surface.name)
+                }
+                switch surface.shape {
+                case .quad(let corners):
+                    guard Homography(corners: corners) != nil else {
+                        throw LoadError.invalidSurface(name: surface.name)
+                    }
+                case .model(let path):
+                    guard !path.isEmpty else { throw LoadError.invalidModelPath(name: surface.name) }
                 }
             case .mask(let mask):
                 guard mask.points.count >= Mask.minimumPointCount else { throw LoadError.invalidMask(name: mask.name) }
@@ -473,9 +549,9 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         var channel: String
         var outputs: [Output]
 
-        /// 映る絵を変えずに版 2 へ。
+        /// 映る絵を変えずにいまの版へ。
         ///
-        /// 版 1 の領域は、映像 1 本の全体を 4 隅へ写していた。これは版 2 の言葉では
+        /// 版 1 の領域は、映像 1 本の全体を 4 隅へ写していた。これは版 2 からの言葉では
         /// 「受け持つ範囲を覆う面 1 枚と、4 隅を台形補正にした領域」である。領域ごとに
         /// 1920×1080 の範囲を横に並べ、範囲ごとに面を 1 枚置く。
         func migrated() -> MappingConfig {
@@ -498,6 +574,52 @@ public struct MappingConfig: Codable, Equatable, Sendable {
                             id: RegionID("region-\(index)"), name: old.name, rect: old.rect, placement: placement,
                             keystone: old.corners)
                     })
+            }
+            return MappingConfig(channel: channel, layers: layers, outputs: outputs)
+        }
+    }
+
+    // MARK: - 版 2
+
+    /// 版 2 の形。版 3 との違いは、面が形の種類を持たず、4 隅 (`corners`) だけだったこと。読むときだけ使う。
+    struct Version2: Decodable {
+        struct Surface: Decodable {
+            var id: LayerID?
+            var name: String
+            var stream: String
+            var visible: Bool
+            var input: [Point]
+            var corners: [Point]
+        }
+        enum Layer: Decodable {
+            case surface(Surface)
+            case mask(Mask)
+
+            private enum CodingKeys: String, CodingKey { case kind }
+            private enum Kind: String, Decodable { case surface, mask }
+
+            init(from decoder: any Decoder) throws {
+                switch try decoder.container(keyedBy: CodingKeys.self).decode(Kind.self, forKey: .kind) {
+                case .surface: self = .surface(try Surface(from: decoder))
+                case .mask: self = .mask(try Mask(from: decoder))
+                }
+            }
+        }
+        var channel: String
+        var layers: [Layer]
+        var outputs: [Output]
+
+        /// 映る絵を変えずに版 3 へ。
+        func migrated() -> MappingConfig {
+            let layers = layers.map { layer -> MappingConfig.Layer in
+                switch layer {
+                case .surface(let old):
+                    .surface(
+                        .init(
+                            id: old.id ?? LayerID(""), name: old.name, stream: old.stream, visible: old.visible,
+                            input: old.input, corners: old.corners))
+                case .mask(let mask): .mask(mask)
+                }
             }
             return MappingConfig(channel: channel, layers: layers, outputs: outputs)
         }

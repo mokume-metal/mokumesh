@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
 
 採用 (2026-12-30・[#54](https://github.com/mokume-metal/mokumesh/issues/54))。ADR-0001 決定 5・決定 6 と、ADR-0002 決定 1・2 を一部改める。ADR-0004 は本体の名乗りを入力にする設計 ([#45](https://github.com/mokume-metal/mokumesh/issues/45)) の番号である。
 
-決定 4 の中間の絵と仕上げ、決定 3 の三角形は [#64](https://github.com/mokume-metal/mokumesh/issues/64) で、決定 4 の更新のそろえ方と main thread の外での描画は [#65](https://github.com/mokume-metal/mokumesh/issues/65) で実装した。残りはまだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
+決定 4 の中間の絵と仕上げ、決定 3 の三角形は [#64](https://github.com/mokume-metal/mokumesh/issues/64) で、決定 4 の更新のそろえ方と main thread の外での描画は [#65](https://github.com/mokume-metal/mokumesh/issues/65) で、決定 2 の立体用の投影と、決定 3 のモデル・設定の版 3 は [#66](https://github.com/mokume-metal/mokumesh/issues/66) で実装した。モデルを実物の立体へ映す確認は、較正の画面 ([#67](https://github.com/mokume-metal/mokumesh/issues/67)) の後に行う。残りはまだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
 
 ## 文脈
 
@@ -39,6 +39,10 @@ SPDX-License-Identifier: MIT
 
 - **平面用**: `placement` と `keystone`。いまのまま残す
 - **立体用**: 3×4 の投影行列。モデルの頂点と、像の上の位置の対応から求める。対応させた点と求めた行列の両方を設定に残し、後から点を直せるようにする
+
+1 台が両方を持てる。ステージの層 (4 隅の面とマスク) は平面用で、モデルは立体用で映し、同じ台の中で並び順に重ねる。壁と箱を 1 台で同時に映せ、マスクはモデルにも効く。
+
+モデルはどれも同じ空間 (ファイルに書かれた座標) に置く。対応させた点も、頂点の番号でなくこの空間の座標で持つ。ファイルを書き出し直して番号が変わっても、較正は壊れない。
 
 較正は台ごとに独立させ、1 台を足しても他の台の較正を変えない。対応させた点が同じ平面に集まると行列が決まらないので、そのときは平面用を案内する。
 
@@ -74,7 +78,7 @@ SPDX-License-Identifier: MIT
 
 **代償**: 中間の絵を通すので、映る層が少ない場面では GPU の時間が少し増える。M3 Max で 1920×1080 を 9 台、壁 1 枚だけのとき、1 枚あたり約 0.28 ms が約 0.33 ms になった ([#64](https://github.com/mokume-metal/mokumesh/issues/64) で測った)。
 
-中間の絵は drawable と同じレンダーパスの 2 つ目の添付にし、タイルメモリだけに置く (`memoryless`)。メモリは増えない。仕上げが読めるのは同じ画素の値だけなので、周りの画素や別のパスから読む処理を足すときと、頂点が多すぎてタイルメモリに収まらないときは、1920×1080 の 1 台につき約 17 MB をメモリに置く。
+中間の絵は drawable と同じレンダーパスの 2 つ目の添付にし、タイルメモリだけに置く (`memoryless`)。メモリは増えない。仕上げが読めるのは同じ画素の値だけなので、周りの画素や別のパスから読む処理を足すときは、1920×1080 の 1 台につき約 17 MB をメモリに置く。モデルを映す出力も同じで、奥行きの約 8 MB も加わる。頂点が多いと GPU がパスを分けて描き、タイルメモリだけでは投入が失敗するためである。
 
 **退けた案**: 8 bit の drawable へ直接描くいまの形のまま、重みと補正を層ごとに掛ける。層の数だけ量子化が重なり、暗い所に段が出る。
 

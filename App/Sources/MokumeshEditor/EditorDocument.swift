@@ -84,7 +84,7 @@ public final class EditorDocument {
 
     /// ファイルから読み、取り消しの履歴を捨てる。
     public func load(from url: URL) throws {
-        let loaded = try MappingConfig.decode(Data(contentsOf: url))
+        let loaded = try MappingConfig.load(from: url)
         replace(with: loaded, fileURL: url)
     }
 
@@ -99,7 +99,7 @@ public final class EditorDocument {
 
     /// ファイルに書き、保存済みにする。
     public func save(to url: URL) throws {
-        try config.encode().write(to: url, options: .atomic)
+        try config.save(to: url)
         fileURL = url
         savedConfig = config
     }

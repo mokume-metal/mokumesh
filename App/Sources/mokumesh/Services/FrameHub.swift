@@ -16,6 +16,8 @@ import MokumeshMapping
 @MainActor
 final class FrameHub {
     let renderer: Renderer?
+    /// 設定が使うモデル。設定が変わるたびに `AppDelegate` がそろえる。
+    let models: ModelLibrary
     let loop: OutputLoop
     private let intake: FrameIntake?
     private let syphon: SyphonSources?
@@ -52,6 +54,7 @@ final class FrameHub {
 
     init(renderer: Renderer?) {
         self.renderer = renderer
+        models = ModelLibrary(device: renderer?.device)
         patterns = renderer.map { TestPatternTextures(device: $0.device) }
         syphon = renderer.map { SyphonSources(device: $0.device) }
         let sizeRelay = SizeRelay()

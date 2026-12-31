@@ -151,32 +151,52 @@ struct Picture {
 /// 投影の絵を、設定から倍精度で計算する。`Renderer` の絵の正しさを決める物差し。
 ///
 /// 同じ間違いを両方がして通らないよう、`Renderer` が使う行列 (`MappingConfig.mapping`) も `Homography` も
-/// 使わない。4 点どうしの射影変換を直接求め、内外は `CGPath` で見る。領域は重ならない前提で、
-/// マスクは不透明の黒として重ねる (ADR-0002)。
+/// 使わない。4 点どうしの射影変換を直接求め、内外は `CGPath` で見る。モデルは、台 (`TestProjector`) から
+/// 画素へ向かう光線が最初に当たる三角形を探す。領域は重ならない前提で、マスクは不透明の黒として重ねる
+/// (ADR-0002)。
 struct ProjectionReference {
+    /// 位置に重なるもの 1 つ。
+    struct Piece: Equatable {
+        /// 層の添字。
+        var layer: Int
+        /// モデルの中の三角形。ほかの層では 0。
+        var part = 0
+    }
+
     private struct PlacedRegion {
         /// 絵の中の範囲と、受け持つ範囲が映る四角形 (どちらも絵の画素)。
         var frame: CGPath
         var lit: CGPath
         var toStage: simd_double3x3
         var layers: [PlacedLayer]
+        var projector: TestProjector?
+        var toUnit: simd_double3x3
     }
 
     private enum PlacedLayer {
         case surface(index: Int, outline: CGPath, toPicture: simd_double3x3, picture: Picture)
         case mask(index: Int, outline: CGPath, inverted: Bool)
+        case model(index: Int, solid: TestSolid, toPicture: simd_double3x3, picture: Picture)
     }
 
     private let regions: [PlacedRegion]
 
     init(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], pictures: [String: Picture], width: Int,
-        height: Int
+        height: Int, projectors: [MappingConfig.RegionID: TestProjector] = [:], solids: [String: TestSolid] = [:]
     ) {
         let placed: [PlacedLayer] = layers.enumerated().compactMap { index, layer in
             switch layer {
             case .surface(let surface):
                 guard surface.visible, let picture = pictures[surface.stream] else { return nil }
+                if let path = surface.modelPath {
+                    return solids[path].map {
+                        .model(
+                            index: index, solid: $0,
+                            toPicture: Self.projection(from: MappingConfig.Quad.unit, to: surface.input),
+                            picture: picture)
+                    }
+                }
                 return .surface(
                     index: index, outline: Self.path(surface.corners),
                     toPicture: Self.projection(from: surface.corners, to: surface.input), picture: picture)
@@ -192,16 +212,18 @@ struct ProjectionReference {
                     y: (region.rect.y + point.y * region.rect.height) * Double(height))
             }
             let lit = region.keystone.map(onImage)
+            let frame = MappingConfig.Quad.unit.map(onImage)
             return PlacedRegion(
-                frame: Self.path(MappingConfig.Quad.unit.map(onImage)), lit: Self.path(lit),
+                frame: Self.path(frame), lit: Self.path(lit),
                 toStage: Self.projection(from: lit, to: MappingConfig.Quad.corners(of: region.placement)),
-                layers: placed)
+                layers: placed, projector: projectors[region.id],
+                toUnit: Self.projection(from: frame, to: MappingConfig.Quad.unit))
         }
     }
 
-    /// 絵の中の位置に重なる層の添字 (下から順)。どの領域にも入らないか、受け持つ範囲の外なら空。
-    func covering(_ x: Double, _ y: Double) -> [Int] {
-        trace(x, y).map(\.index)
+    /// 絵の中の位置に重なるもの (下から順)。
+    func covering(_ x: Double, _ y: Double) -> [Piece] {
+        trace(x, y).map(\.piece)
     }
 
     /// 絵の中の位置の、赤・緑・青 (sRGB の曲線が掛かった 0〜255)。
@@ -213,20 +235,26 @@ struct ProjectionReference {
         return SIMD3(Picture.encoded(color.x), Picture.encoded(color.y), Picture.encoded(color.z))
     }
 
-    private func trace(_ x: Double, _ y: Double) -> [(index: Int, over: SIMD4<Double>)] {
+    private func trace(_ x: Double, _ y: Double) -> [(piece: Piece, over: SIMD4<Double>)] {
         let position = CGPoint(x: x, y: y)
-        guard let region = regions.first(where: { $0.frame.contains(position) }), region.lit.contains(position)
-        else { return [] }
+        guard let region = regions.first(where: { $0.frame.contains(position) }) else { return [] }
+        // ステージの層は、受け持つ範囲の外には映らない
+        let isLit = region.lit.contains(position)
         let stage = Self.apply(region.toStage, Point(x: x, y: y))
         let onStage = CGPoint(x: stage.x, y: stage.y)
         return region.layers.compactMap { layer in
             switch layer {
             case .surface(let index, let outline, let toPicture, let picture):
-                guard outline.contains(onStage) else { return nil }
-                return (index, picture.sample(Self.apply(toPicture, stage)))
+                guard isLit, outline.contains(onStage) else { return nil }
+                return (Piece(layer: index), picture.sample(Self.apply(toPicture, stage)))
             case .mask(let index, let outline, let inverted):
-                guard outline.contains(onStage, using: .evenOdd) == inverted else { return nil }
-                return (index, SIMD4(0, 0, 0, 1))
+                guard isLit, outline.contains(onStage, using: .evenOdd) == inverted else { return nil }
+                return (Piece(layer: index), SIMD4(0, 0, 0, 1))
+            case .model(let index, let solid, let toPicture, let picture):
+                guard let projector = region.projector,
+                    let hit = solid.hit(from: projector, at: Self.apply(region.toUnit, Point(x: x, y: y)))
+                else { return nil }
+                return (Piece(layer: index, part: hit.part), picture.sample(Self.apply(toPicture, hit.coordinate)))
             }
         }
     }

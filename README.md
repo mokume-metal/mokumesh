@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 [mokume](https://github.com/mokume-metal/mokume) で作った作品を、プロジェクタで平面や立体物へ投影するためのマッピングのソフト (macOS / Apple Silicon・Swift + Metal)。MadMapper のような有料の道具に頼らずに、mokume の作品を本番へ出せるようにする。
 
-> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) まで。メッシュ・ブレンド・3D はまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にあり、メッシュ・ブレンド・3D の形は [ADR-0005](docs/decisions/0005-projectors-and-shapes.md) で決めた。
+> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) と、設定ファイルに書いた 3D のモデル (OBJ) まで。メッシュ・ブレンドと、3D の較正の画面はまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にあり、メッシュ・ブレンド・3D の設計は [ADR-0005](docs/decisions/0005-projectors-and-shapes.md) で決めた。
 
 ## するもの
 
@@ -87,10 +87,21 @@ swift run --package-path App mokumesh --config mapping.json --render <フォル�
 3. 出力のペインの「4 隅」を入れ (表示メニューからも)、出力の窓の上で台形補正の隅をドラッグする。矢印キーで 1 画素、shift を押しながらで 10 画素ずつ動く。四角形が裏返る・凹む動きは採らない
 4. 面は階層で足す・消す・名前を変える (ダブルクリック)・ドラッグで重なり順を変える。inspector で映像を選ぶ。どの操作も ⌘Z で取り消せる
    - **マスク**は ＋ の「マスクを足す」(⌘⇧M) で、選んだ層の真上に置く。自分より下の層を、多角形の外 (inspector の「覆う側」を内側にすれば内) で黒くし、上の層は覆わない。ステージのペインで頂点をドラッグして動かし、辺をドラッグするとそこに頂点が増え、頂点をクリックして ⌫ で消す (3 点は下回らない)。内側のドラッグと矢印キーで全体を動かす
-5. ファイルメニューの「保存」(⌘S) で設定を JSON に書く (形式は [Schemas/mapping.schema.json](Schemas/mapping.schema.json)。版 1 の設定も読める)。本番は `--config` で読む
+5. ファイルメニューの「保存」(⌘S) で設定を JSON に書く (形式は [Schemas/mapping.schema.json](Schemas/mapping.schema.json)。版 1 と版 2 の設定も読める。版 3 で保存した設定は、前の版の mokumesh では開けない)。本番は `--config` で読む
 6. 出力の窓で Esc を押すと、その出力はプレビューのみに戻る (設定は残る。本番では効かない)
 
 送り手が無いときは `swift run SendExample` で例のスケッチを送れる。
+
+### 立体のモデルに映す
+
+箱のような立体は、形を OBJ で用意し、設定ファイルに書くと映せる (合わせる画面はまだ無い)。例は [Schemas/examples/model.json](Schemas/examples/model.json) と [box.obj](Schemas/examples/box.obj)。
+
+1. 立体の寸法どおりの OBJ を作る。どの面にも UV が要る。UV の 0〜1 が、面の切り取り (`input`) の範囲に当たる
+2. 面の `shape` に `{ "kind": "model", "path": "box.obj" }` と書く。場所は設定ファイルから引く
+3. プロジェクタを立体へ向けて固定し、領域の `view.points` に、モデルの頂点 (`model`) と、その角が照らされる像の位置 (`image`、領域の左上が 0・右下が 1) の組を 6 つ以上書く。同じ平面に集まった点だけでは決まらない
+4. `--config` で映す。点から投影の行列を求め、見えている面の全部に絵を合わせる。求められないときは、理由を端末に出す
+
+2 台目からも、同じモデルに対して台ごとに点を書く。1 台を足しても、他の台の合わせは変わらない。レンズの歪みは扱わない。
 
 ### Syphon から映す
 
