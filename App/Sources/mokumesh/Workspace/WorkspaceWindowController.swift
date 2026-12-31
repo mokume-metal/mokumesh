@@ -104,6 +104,14 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         session.addSurface()
     }
 
+    @objc func addTriangle(_ sender: Any?) {
+        session.addTriangle()
+    }
+
+    @objc func addCircle(_ sender: Any?) {
+        session.addCircle()
+    }
+
     @objc func addMask(_ sender: Any?) {
         session.addMask()
     }
@@ -271,6 +279,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         // 使い、開いたメニューには出さない。題の役だけを持つ空の項目を先に積み、「面を足す」を食わせない (#37)
         menu.addItem(NSMenuItem())
         menu.addItem(withTitle: "面を足す", action: #selector(addSurface(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "三角形の面を足す", action: #selector(addTriangle(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "円の面を足す", action: #selector(addCircle(_:)), keyEquivalent: "").target = self
         menu.addItem(withTitle: "マスクを足す", action: #selector(addMask(_:)), keyEquivalent: "").target = self
         menu.addItem(withTitle: "モデルを足す…", action: #selector(addModel(_:)), keyEquivalent: "").target = self
         menu.addItem(.separator())

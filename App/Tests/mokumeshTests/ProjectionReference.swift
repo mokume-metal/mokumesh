@@ -176,7 +176,8 @@ struct ProjectionReference {
     }
 
     private enum PlacedLayer {
-        case surface(index: Int, outline: CGPath, toPicture: simd_double3x3, picture: Picture)
+        /// `contains` はステージの点が形の中かを答える。
+        case surface(index: Int, contains: (Point) -> Bool, toPicture: simd_double3x3, picture: Picture)
         case mask(index: Int, outline: CGPath, inverted: Bool)
         case model(index: Int, solid: TestSolid, toPicture: simd_double3x3, picture: Picture)
     }
@@ -207,9 +208,31 @@ struct ProjectionReference {
                             picture: picture)
                     }
                 }
+                let corners = surface.corners
+                // 切り取りの 4 隅が載る先
+                var frame = corners
+                let outline = Self.path(corners)
+                var contains: (Point) -> Bool = { outline.contains(CGPoint(x: $0.x, y: $0.y)) }
+                switch surface.shape {
+                case .triangle:
+                    let (top, right, left) = (corners[0], corners[1], corners[2])
+                    let half = Point(x: (right.x - left.x) / 2, y: (right.y - left.y) / 2)
+                    frame = [
+                        Point(x: top.x - half.x, y: top.y - half.y), Point(x: top.x + half.x, y: top.y + half.y), right,
+                        left,
+                    ]
+                case .circle:
+                    let toCrop = Self.projection(from: corners, to: MappingConfig.Quad.unit)
+                    contains = { point in
+                        let inCrop = Self.apply(toCrop, point)
+                        return hypot(inCrop.x - 0.5, inCrop.y - 0.5) <= 0.5
+                    }
+                case .quad, .model:
+                    break
+                }
                 return .surface(
-                    index: index, outline: Self.path(surface.corners),
-                    toPicture: Self.projection(from: surface.corners, to: surface.input), picture: picture)
+                    index: index, contains: contains, toPicture: Self.projection(from: frame, to: surface.input),
+                    picture: picture)
             case .mask(let mask):
                 guard mask.visible else { return nil }
                 return .mask(index: index, outline: Self.path(mask.points), inverted: mask.inverted)
@@ -261,8 +284,8 @@ struct ProjectionReference {
         let onStage = CGPoint(x: stage.x, y: stage.y)
         return region.layers.compactMap { layer in
             switch layer {
-            case .surface(let index, let outline, let toPicture, let picture):
-                guard isLit, outline.contains(onStage) else { return nil }
+            case .surface(let index, let contains, let toPicture, let picture):
+                guard isLit, contains(stage) else { return nil }
                 return (Piece(layer: index), picture.sample(Self.apply(toPicture, stage)))
             case .mask(let index, let outline, let inverted):
                 guard isLit, outline.contains(onStage, using: .evenOdd) == inverted else { return nil }

@@ -36,6 +36,68 @@ struct EditorSessionTests {
         #expect(session.selection.isEmpty)
     }
 
+    @Test("三角形の面は、ステージの中央に半分の大きさで置き、選んだ層の真上に入る")
+    func add_triangle_in_the_center() throws {
+        let (document, undo) = testDocument(["a", "b"])
+        let session = EditorSession(document: document)
+        session.selection.select(.layer(.init("a")))
+        let added = try #require(session.addTriangle())
+        #expect(document.config.layers.map(\.id) == [.init("a"), added, .init("b")])
+        let surface = try #require(document.config.layer(added)?.surface)
+        #expect(surface.name == "三角形 1")
+        #expect(surface.input == MappingConfig.Quad.unit)
+        #expect(surface.shape == .triangle([Point(x: 50, y: 25), Point(x: 75, y: 75), Point(x: 25, y: 75)]))
+        #expect(session.selection.single == .layer(added))
+        undo.undo()
+        #expect(document.config.layers.count == 2)
+    }
+
+    @Test("円の面は歪まない円で置き、映像の中央の正方形を切り取る。大きさの分からない映像は切り取らない")
+    func add_circle_without_distortion() throws {
+        let (document, _) = testDocument([])
+        let session = EditorSession(document: document)
+        session.setAvailableStreams(["wide"])
+        let unknown = try #require(session.addCircle())
+        #expect(document.config.layer(unknown)?.surface?.input == MappingConfig.Quad.unit)
+
+        session.setStreamSize(PixelSize(width: 400, height: 200), for: "wide")
+        let surface = try #require(session.addCircle().flatMap(document.config.layer)?.surface)
+        #expect(surface.name == "円 2")
+        #expect(surface.stream == "wide")
+        #expect(surface.input == MappingConfig.Quad.corners(of: .init(x: 0.25, y: 0, width: 0.5, height: 1)))
+        // 出力も面も無いときのステージは 1920×1080
+        let first = MappingConfig.Rect(x: 690, y: 270, width: 540, height: 540)
+        #expect(document.config.layer(unknown)?.surface?.shape == .circle(MappingConfig.Quad.corners(of: first)))
+    }
+
+    @Test("円は、円の内側のクリックで選ばれ、外接する隅では下の層が選ばれる")
+    func circle_is_hit_inside_its_outline() {
+        let (document, _) = testDocument(["a"])
+        document.perform("足す") {
+            $0.insertLayer(
+                .surface(
+                    .init(
+                        id: .init("circle"), name: "circle",
+                        shape: .circle(MappingConfig.Quad.corners(of: .init(x: 0, y: 0, width: 100, height: 100))))))
+        }
+        #expect(HitTest.topmostLayer(at: Point(x: 50, y: 50), in: document.config) == .init("circle"))
+        #expect(HitTest.topmostLayer(at: Point(x: 5, y: 5), in: document.config) == .init("a"))
+    }
+
+    @Test("矢印キーは三角形の点も動かし、裏返る動きは採らない")
+    func nudge_triangle() throws {
+        let (document, _) = testDocument([])
+        let session = EditorSession(document: document)
+        let id = try #require(session.addTriangle())
+        func corners() -> [Point]? { document.config.layer(id)?.surface?.corners }
+        let start = try #require(corners())
+        #expect(session.nudgeSurface(id, corner: 0, by: Point(x: 10, y: -1)))
+        #expect(corners() == [Point(x: start[0].x + 10, y: start[0].y - 1), start[1], start[2]])
+        #expect(!session.nudgeSurface(id, corner: 0, by: Point(x: 0, y: 5000)))
+        #expect(session.nudgeSurface(id, corner: nil, by: Point(x: 0, y: 1)))
+        #expect(corners()?[1] == Point(x: start[1].x, y: start[1].y + 1))
+    }
+
     @Test("階層の並び (上が先) で並べ替えると、設定の並びは逆から読んだ位置になる")
     func move_in_display_order() {
         // 設定 a b c d (a が一番下) → 階層の表示は d c b a

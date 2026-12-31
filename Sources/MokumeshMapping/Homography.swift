@@ -61,15 +61,15 @@ public struct Homography: Equatable, Sendable {
     /// 写した先の点から、絵の座標へ戻す行列。
     public var inverse: simd_double3x3 { matrix.inverse }
 
-    /// 4 隅が、裏返らない凸な四角形を成すか。
+    /// 4 隅が裏返らない凸な四角形を、3 点なら裏返らない三角形を成すか。
     ///
-    /// 各辺の外積の符号が 4 つとも同じで、かつ 0 から十分に離れていること。
+    /// 各辺の外積の符号がどれも同じで、かつ 0 から十分に離れていること。
     /// 3 点が一直線に並ぶ・辺がねじれる・裏返る (隅の順が逆になる) のを断る。
     public static func isConvex(_ corners: [Point]) -> Bool {
-        guard corners.count == 4 else { return false }
+        guard (3...4).contains(corners.count) else { return false }
         var signs: [Double] = []
-        for index in 0..<4 {
-            let a = corners[index], b = corners[(index + 1) % 4], c = corners[(index + 2) % 4]
+        for index in corners.indices {
+            let a = corners[index], b = corners[(index + 1) % corners.count], c = corners[(index + 2) % corners.count]
             let cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
             signs.append(cross)
         }

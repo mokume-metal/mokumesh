@@ -6,7 +6,7 @@ import MokumeshMapping
 import SwiftUI
 
 /// 入力のペイン。選んだ映像 (か、選んだ面の映像) を縦横比を保って描き、その映像を使う面の
-/// 切り取り (入力の 4 隅) を重ねる。
+/// 切り取り (入力の 4 隅) を重ねる。三角形と円の面では、切り取りの中で実際に映る形も描く。
 ///
 /// 選んだ面の切り取りをドラッグで変える。既定は矩形として、辺・角で伸び縮み、内側で動かす。
 /// option を押して隅を掴むと、隅を 1 つずつ動かす。切り取りは映像の外へは出ない。
@@ -42,8 +42,12 @@ struct InputPane: View {
                 ForEach(surfaces, id: \.id) { surface in
                     let isSelected = selected.contains(surface.id)
                     let corners = Self.inputCorners(surface, model: viewport.model)
-                    PaneDrawing.polygon(corners, viewport)
-                        .stroke(isSelected ? PaneDrawing.selected : PaneDrawing.unselected, lineWidth: isSelected ? 2 : 1)
+                    let color = isSelected ? PaneDrawing.selected : PaneDrawing.unselected
+                    PaneDrawing.polygon(corners, viewport).stroke(color, lineWidth: isSelected ? 2 : 1)
+                    if surface.shape.isInscribed {
+                        PaneDrawing.polygon(Self.onPicture(surface.inputOutline, model: viewport.model), viewport)
+                            .stroke(color, lineWidth: 1)
+                    }
                     PaneDrawing.tag(surface.name, selected: isSelected)
                         .offset(x: PaneDrawing.at(corners[0], viewport).x, y: PaneDrawing.at(corners[0], viewport).y)
                 }
@@ -121,7 +125,12 @@ struct InputPane: View {
 
     /// 面の切り取り (映像の中で 0〜1) を、ペインのモデルの空間 (映像の画素) へ。
     private static func inputCorners(_ surface: MappingConfig.Surface, model: MappingConfig.Rect) -> [Point] {
-        surface.input.map { Point(x: model.x + $0.x * model.width, y: model.y + $0.y * model.height) }
+        onPicture(surface.input, model: model)
+    }
+
+    /// 映像の中の位置 (0〜1) を、ペインのモデルの空間 (映像の画素) へ。
+    private static func onPicture(_ points: [Point], model: MappingConfig.Rect) -> [Point] {
+        points.map { Point(x: model.x + $0.x * model.width, y: model.y + $0.y * model.height) }
     }
 
     private static func midpoint(_ a: Point, _ b: Point) -> Point {

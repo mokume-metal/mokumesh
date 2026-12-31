@@ -177,6 +177,54 @@ struct ProjectionTests {
         try check(regions: regions, layers: [Self.wall, Self.box], shown: [0, 1], blended: blended)
     }
 
+    // MARK: - 三角形と円
+
+    /// 傾いた三角形と、斜めから見た円。
+    private static let inscribed: [MappingConfig.Shape] = [
+        .triangle(quad([(980, 90), (1650, 820), (300, 960)])),
+        .circle(quad([(500, 150), (1500, 330), (1380, 900), (380, 760)])),
+    ]
+
+    private static func inscribed(_ index: Int, input: [Point] = MappingConfig.Quad.unit) -> MappingConfig.Layer {
+        .surface(.init(id: .init("inscribed"), name: "inscribed", stream: "other", input: input, shape: inscribed[index]))
+    }
+
+    @Test("三角形と円の面は、切り取りに内接する形だけを、台形補正もマスクも効かせて映す", arguments: [0, 1])
+    func inscribed_shape_is_projected(index: Int) throws {
+        let crop = Self.quad([(0.2, 0.1), (0.9, 0.25), (0.75, 0.95), (0.1, 0.7)])
+        let mask = MappingConfig.Layer.mask(
+            .init(id: .init("mask"), name: "mask", inverted: true, points: Self.quad([(700, 380), (1250, 420), (960, 800)])))
+        try check(regions: [Self.region()], layers: [Self.inscribed(index)], shown: [0])
+        try check(
+            regions: [Self.region(keystone: Self.keystone)],
+            layers: [Self.wall, Self.inscribed(index, input: crop), mask], shown: [0, 1, 2])
+    }
+
+    @Test("三角形と円の面も、2 台の重なりでブレンドされる", arguments: [0, 1])
+    func inscribed_shape_is_blended(index: Int) throws {
+        let regions = [
+            Self.region(
+                rect: .init(x: 0, y: 0, width: 0.5, height: 1), placement: .init(x: 0, y: 0, width: 1060, height: 1080)),
+            Self.region(
+                rect: .init(x: 0.5, y: 0, width: 0.5, height: 1),
+                placement: .init(x: 860, y: 0, width: 1060, height: 1080)),
+        ]
+        try check(regions: regions, layers: [Self.wall, Self.inscribed(index)], shown: [0, 1], blended: true)
+    }
+
+    @Test("16 台に円を 100 枚ずつ重ねても、投入が失敗しない")
+    func many_circles_are_drawn() throws {
+        let renderer = try #require(Renderer())
+        let frames = ["other": try Picture(route: .generated, width: 64, height: 64).frame(for: renderer)]
+        let regions = (0..<16).map { index in
+            Self.region(rect: .init(x: Double(index % 4) / 4, y: Double(index / 4) / 4, width: 0.25, height: 0.25))
+        }
+        let cost = renderer.draw(
+            regions: regions, layers: Array(repeating: Self.inscribed(1), count: 100), frames: frames,
+            into: try Self.target(for: renderer))
+        #expect(try #require(cost).layerCount == 1600)
+    }
+
     /// 台形補正を強く傾けると、受け持つ範囲の外の面は、投影の後ろ (同次座標の z が負) まで続く。
     @Test("受け持つ範囲のはるか外まで続く面も、範囲の中は計算のとおりに映る")
     func surface_reaches_behind_the_projection() throws {
@@ -424,6 +472,18 @@ struct ProjectionTests {
     func example_config_is_projected(index: Int, shown: Set<Int>) throws {
         let config = try MappingConfig.decode(Data(contentsOf: Self.example))
         try check(regions: config.outputs[index].regions, layers: config.layers, shown: shown)
+    }
+
+    @Test("三角形と円の例は、計算のとおりに映る")
+    func shapes_example_is_projected() throws {
+        let config = try MappingConfig.decode(Data(contentsOf: Self.examples.appendingPathComponent("shapes.json")))
+        try check(
+            regions: config.outputs[0].regions, layers: config.layers, shown: [0, 1, 2, 3, 4],
+            pictures: [
+                "wall": Picture(route: .generated, width: 256, height: 144),
+                "gable": Picture(route: .generated, width: 200, height: 160, swapped: true),
+                "window": Picture(route: .generated, width: 256, height: 144, swapped: true),
+            ])
     }
 
     @Test("設定から、出力ごとの絵を PNG に書き出す")

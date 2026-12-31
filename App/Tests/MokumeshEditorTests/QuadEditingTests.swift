@@ -38,6 +38,19 @@ struct QuadEditingTests {
         #expect(QuadHandle.hit(rect, at: p(20, 9), viewport: viewport, radius: 4, edges: false) == nil)
     }
 
+    @Test("円は外接する 4 隅を掴め、4 隅と円の間は内側に数えない")
+    func hit_uses_the_outline_for_inside() {
+        let corners = MappingConfig.Quad.corners(of: .init(x: 10, y: 10, width: 80, height: 80))
+        func hit(_ x: Double, _ y: Double) -> QuadHandle? {
+            QuadHandle.hit(
+                corners, outline: MappingConfig.Shape.circle(corners).outline, at: p(x, y), viewport: viewport, radius: 4,
+                edges: false)
+        }
+        #expect(hit(89, 89) == .corner(2))
+        #expect(hit(80, 80) == nil)
+        #expect(hit(75, 75) == .inside)
+    }
+
     // MARK: - 矩形として
 
     @Test("隅のドラッグは対角を止めて伸び縮みする")

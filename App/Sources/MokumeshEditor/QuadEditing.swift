@@ -3,7 +3,7 @@
 
 import MokumeshMapping
 
-/// 四角形 (並びは左上・右上・右下・左下) のどこを掴んだか。
+/// 四角形 (並びは左上・右上・右下・左下) のどこを掴んだか。三角形の 3 点にも使う。
 public enum QuadHandle: Equatable, Sendable {
     /// 隅 `i`。
     case corner(Int)
@@ -13,9 +13,12 @@ public enum QuadHandle: Equatable, Sendable {
 
     /// ペインの点で掴んだところ。隅・辺・内側の順に当てる (隅と辺は `radius` point の内)。
     ///
-    /// - Parameter edges: 辺を掴ませるか。掴ませないなら、辺の近くは内側か外になる。
+    /// - Parameters:
+    ///   - outline: 内側を当てる輪郭。省くと `quad`。
+    ///   - edges: 辺を掴ませるか。掴ませないなら、辺の近くは内側か外になる。
     public static func hit(
-        _ quad: [Point], at viewPoint: Point, viewport: Viewport, radius: Double, edges: Bool = true
+        _ quad: [Point], outline: [Point]? = nil, at viewPoint: Point, viewport: Viewport, radius: Double,
+        edges: Bool = true
     ) -> QuadHandle? {
         if let corner = viewport.nearest(quad, to: viewPoint, within: radius) { return .corner(corner) }
         if edges {
@@ -27,7 +30,7 @@ public enum QuadHandle: Equatable, Sendable {
             }
             if let best { return .edge(best.index) }
         }
-        if let model = viewport.toModel(viewPoint), HitTest.contains(quad, model) { return .inside }
+        if let model = viewport.toModel(viewPoint), HitTest.contains(outline ?? quad, model) { return .inside }
         return nil
     }
 
