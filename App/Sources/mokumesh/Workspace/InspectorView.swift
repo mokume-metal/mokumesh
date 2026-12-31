@@ -221,6 +221,7 @@ extension SplitLoss {
         var lines: [String] = []
         if !keystones.isEmpty { lines.append("・台形補正: \(keystones.joined(separator: "、"))") }
         if !views.isEmpty { lines.append("・モデルに合わせた視点: \(views.joined(separator: "、"))") }
+        if !unblended.isEmpty { lines.append("・ブレンドを切った設定: \(unblended.joined(separator: "、"))") }
         if arrangement { lines.append("・ステージの上の並べ方とのりしろ") }
         if !names.isEmpty { lines.append("・プロジェクタの名前: \(names.joined(separator: "、"))") }
         return (lines + ["", "割った後でも「取り消す」で元に戻せます。"]).joined(separator: "\n")
@@ -245,6 +246,15 @@ private struct RegionInspector: View {
             }
             Section("受け持つ範囲 (ステージの画素)") { RectRows(rect: region.placement, digits: 0) }
             OverlapSection(session: session, region: region.id)
+            Section {
+                Toggle(
+                    "重なりをブレンドする",
+                    isOn: Binding(get: { region.blend }, set: { session.setBlend($0, for: region.id) }))
+            } header: {
+                Text("ブレンド")
+            } footer: {
+                Text("ほかのプロジェクタと重なる所を、合わせて 1 台分の明るさにします。切ると、重なりもそのままの明るさで映します。")
+            }
             Section("表示装置の中の位置 (0〜1)") { RectRows(rect: region.rect, digits: 3) }
             Section("台形補正 (領域の中で 0〜1)") {
                 QuadRows(points: region.keystone, digits: 3)

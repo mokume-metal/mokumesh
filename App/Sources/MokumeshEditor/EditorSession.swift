@@ -85,16 +85,18 @@ public final class EditorSession {
         if shown { testPatterns.insert(output) } else { testPatterns.remove(output) }
     }
 
-    /// 出力に描くもの (層と、使う模様)。模様を出していれば、層は模様だけになる。
+    /// 出力に描くもの (層と、使う模様と、台の重なりをブレンドするか)。模様を出していれば、層は模様だけになる。
+    /// 模様は、重なりを合わせるために縁まで見えるよう、ブレンドしない。
     public func content(for output: MappingConfig.Output) -> (
-        layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec]
+        layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec], isBlended: Bool
     ) {
         let config = document.config
         guard testPatterns.contains(output.id), let index = config.outputIndex(output.id) else {
-            return (config.layers, [:])
+            return (config.layers, [:], true)
         }
         let before = config.outputs[..<index].reduce(0) { $0 + $1.regions.count }
-        return TestPattern.content(for: output, firstNumber: before + 1)
+        let (layers, patterns) = TestPattern.content(for: output, firstNumber: before + 1)
+        return (layers, patterns, false)
     }
 
     // MARK: - 出し方

@@ -282,6 +282,11 @@ extension EditorSession {
         return document.perform("台形補正を動かす") { $0.updateRegion(id) { $0.keystone = moved } }
     }
 
+    /// ほかのプロジェクタと重なる所をブレンドするかを決める。
+    public func setBlend(_ blend: Bool, for id: MappingConfig.RegionID) {
+        document.perform(blend ? "ブレンドを入れる" : "ブレンドを切る") { $0.updateRegion(id) { $0.blend = blend } }
+    }
+
     /// 領域の台形補正を外す。
     public func resetKeystone(_ id: MappingConfig.RegionID) {
         document.perform("台形補正を戻す") { $0.updateRegion(id) { $0.keystone = MappingConfig.Quad.unit } }

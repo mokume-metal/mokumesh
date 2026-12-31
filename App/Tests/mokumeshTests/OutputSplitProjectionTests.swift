@@ -52,9 +52,12 @@ struct OutputSplitProjectionTests {
 
     @Test("確かめる文は、失うものだけを並べる")
     func explanation_lists_losses() {
-        let all = SplitLoss(keystones: ["左", "右"], views: ["左"], arrangement: true, names: ["左", "右"]).explanation
+        let all = SplitLoss(
+            keystones: ["左", "右"], views: ["左"], unblended: ["右"], arrangement: true, names: ["左", "右"]
+        ).explanation
         #expect(all.contains("台形補正: 左、右"))
         #expect(all.contains("視点: 左"))
+        #expect(all.contains("ブレンドを切った設定: 右"))
         #expect(all.contains("のりしろ"))
         #expect(all.contains("名前: 左、右"))
         let one = SplitLoss(keystones: ["左"]).explanation

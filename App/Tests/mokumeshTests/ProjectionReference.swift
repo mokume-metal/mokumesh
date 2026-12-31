@@ -171,6 +171,8 @@ struct ProjectionReference {
         var layers: [PlacedLayer]
         var projector: TestProjector?
         var toUnit: simd_double3x3
+        /// ステージの点で、映す明るさに掛ける重み。
+        var weight: (Point) -> Double
     }
 
     private enum PlacedLayer {
@@ -183,8 +185,16 @@ struct ProjectionReference {
 
     init(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], pictures: [String: Picture], width: Int,
-        height: Int, projectors: [MappingConfig.RegionID: TestProjector] = [:], solids: [String: TestSolid] = [:]
+        height: Int, projectors: [MappingConfig.RegionID: TestProjector] = [:], solids: [String: TestSolid] = [:],
+        blended: Bool = false
     ) {
+        /// 近い方の縁までの距離の、縦と横の積の 2 乗。台形補正が領域の中に収まり、モデルの無い設定だけで使う。
+        func reach(_ rect: MappingConfig.Rect, _ point: Point) -> Double {
+            let x = min(point.x - rect.x, rect.x + rect.width - point.x)
+            let y = min(point.y - rect.y, rect.y + rect.height - point.y)
+            return x > 0 && y > 0 ? pow(x * y, 2) : 0
+        }
+
         let placed: [PlacedLayer] = layers.enumerated().compactMap { index, layer in
             switch layer {
             case .surface(let surface):
@@ -217,7 +227,11 @@ struct ProjectionReference {
                 frame: Self.path(frame), lit: Self.path(lit),
                 toStage: Self.projection(from: lit, to: MappingConfig.Quad.corners(of: region.placement)),
                 layers: placed, projector: projectors[region.id],
-                toUnit: Self.projection(from: frame, to: MappingConfig.Quad.unit))
+                toUnit: Self.projection(from: frame, to: MappingConfig.Quad.unit),
+                weight: { point in
+                    let sum = regions.reduce(0) { $0 + reach($1.placement, point) }
+                    return blended && sum > 0 ? reach(region.placement, point) / sum : 1
+                })
         }
     }
 
@@ -231,6 +245,9 @@ struct ProjectionReference {
         var color = SIMD3<Double>.zero
         for (_, over) in trace(x, y) {
             color = SIMD3(over.x, over.y, over.z) + color * (1 - over.w)
+        }
+        if let region = regions.first(where: { $0.frame.contains(CGPoint(x: x, y: y)) }) {
+            color *= region.weight(Self.apply(region.toStage, Point(x: x, y: y)))
         }
         return SIMD3(Picture.encoded(color.x), Picture.encoded(color.y), Picture.encoded(color.z))
     }

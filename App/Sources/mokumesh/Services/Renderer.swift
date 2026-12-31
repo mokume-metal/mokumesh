@@ -15,7 +15,8 @@ import simd
 ///    三角形で描く (`MappingConfig.Surface.triangles`)。マスクは、覆うところ (多角形の外、反転なら内) を
 ///    不透明の黒で塗る。over なので下に描いたものだけが隠れ、上の層はその上に重なる
 ///    (`MappingConfig.layerShown(atRegion:in:)` と同じ結果)。領域に映らない層は描かない
-/// 2. `bgra8Unorm_srgb` の drawable へ線形の値で書く (層の色空間は Display P3)。8 bit に丸めるのは
+/// 2. ほかの台と重なる領域では、画素ごとの重み (`Blending`) を掛ける
+/// 3. `bgra8Unorm_srgb` の drawable へ線形の値で書く (層の色空間は Display P3)。8 bit に丸めるのは
 ///    ここの 1 回だけ
 ///
 /// ステージの層 (4 隅の面とマスク) は、受け持つ範囲と台形補正で映り、範囲の外には出ない。モデルの面は、
@@ -47,6 +48,16 @@ final class Renderer: @unchecked Sendable {
     private let modelPipeline: any MTLRenderPipelineState
     /// 奥行きを一番奥に戻す。
     private let depthResetPipeline: any MTLRenderPipelineState
+    /// ステージの点の重みを、重ねた絵の alpha に置く。
+    private let stageWeightPipeline: any MTLRenderPipelineState
+    /// モデルの点の重みを、重ねた絵の alpha に置く。
+    private let solidWeightPipeline: any MTLRenderPipelineState
+    /// 重みを掛けて仕上げる。
+    private let blendPipeline: any MTLRenderPipelineState
+    /// 台から見たモデルの奥行きだけを描く。
+    private let solidDepthPipeline: any MTLRenderPipelineState
+    /// 奥行きの絵から、隠れる境からの近さの絵を作る。
+    private let nearnessPipeline: any MTLComputePipelineState
     private let depthUse: DepthUse
     private let sampler: any MTLSamplerState
 
@@ -95,6 +106,8 @@ final class Renderer: @unchecked Sendable {
         /// パスの間だけ使う添付。中身は次に描くときへ残らず、メモリにも場所を取るものは Metal が投入の順に
         /// 使わせるので、同じ大きさの出力を同時に描いても混ざらない。
         var scratches: [Scratch: any MTLTexture] = [:]
+        /// 最後に描いた、台ごとのモデルの奥行きの絵。
+        var solids: BlendSolids?
     }
     private let reused = OSAllocatedUnfairLock(uncheckedState: Reused())
 
@@ -130,7 +143,8 @@ final class Renderer: @unchecked Sendable {
         var inverted: UInt32
     }
 
-    init?() {
+    /// - Parameter targetFormat: 描く先の形式。
+    init?(targetFormat: MTLPixelFormat = Renderer.drawablePixelFormat) {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
             return nil
         }
@@ -143,22 +157,25 @@ final class Renderer: @unchecked Sendable {
             let options = MTLCompileOptions()
             // モデルの奥行きと色を別のパイプラインで描くので、頂点の位置を 1 bit も違えない
             options.preserveInvariance = true
-            let library = try device.makeLibrary(source: Self.shaderSource, options: options)
+            let library = try device.makeLibrary(
+                source: Self.shaderSource + "\n" + Blending.shaderSource, options: options)
             /// - Parameters:
             ///   - fragment: `nil` なら奥行きだけを描く。
-            ///   - blended: 断片の出す乗算済みの色を over で重ねる添付。
+            ///   - blended: 断片の出す乗算済みの色を over で重ねる添付。`nil` なら、どれも置き換える。
             ///   - written: 書く添付。残りの添付はそのまま残す。
+            ///   - channels: 書く成分。
             func makePipeline(
-                vertex: String, fragment: String?, blended: Int, written: Set<Int>
+                vertex: String, fragment: String?, blended: Int?, written: Set<Int>,
+                channels: MTLColorWriteMask = .all
             ) throws -> any MTLRenderPipelineState {
                 let descriptor = MTLRenderPipelineDescriptor()
                 descriptor.vertexFunction = library.makeFunction(name: vertex)
                 descriptor.fragmentFunction = fragment.flatMap { library.makeFunction(name: $0) }
                 descriptor.depthAttachmentPixelFormat = Self.depthFormat
-                for (index, format) in [Self.drawablePixelFormat, Self.pictureFormat].enumerated() {
+                for (index, format) in [targetFormat, Self.pictureFormat].enumerated() {
                     let attachment = descriptor.colorAttachments[index]!
                     attachment.pixelFormat = format
-                    attachment.writeMask = written.contains(index) ? .all : []
+                    attachment.writeMask = written.contains(index) ? channels : []
                     attachment.isBlendingEnabled = index == blended
                     // 乗算済みの色の over は (1, 1 − α)
                     attachment.sourceRGBBlendFactor = .one
@@ -177,7 +194,22 @@ final class Renderer: @unchecked Sendable {
             modelPipeline = try makePipeline(
                 vertex: "modelVertex", fragment: "modelFragment", blended: 1, written: [1])
             depthResetPipeline = try makePipeline(vertex: "farVertex", fragment: nil, blended: 1, written: [])
+            stageWeightPipeline = try makePipeline(
+                vertex: "wholeVertex", fragment: "stageWeightFragment", blended: nil, written: [1], channels: .alpha)
+            solidWeightPipeline = try makePipeline(
+                vertex: "solidWeightVertex", fragment: "solidWeightFragment", blended: nil, written: [1],
+                channels: .alpha)
+            blendPipeline = try makePipeline(
+                vertex: "wholeVertex", fragment: "blendFragment", blended: nil, written: [0, 1])
+
+            let solidDepth = MTLRenderPipelineDescriptor()
+            solidDepth.vertexFunction = library.makeFunction(name: "modelVertex")
+            solidDepth.depthAttachmentPixelFormat = Self.depthFormat
+            solidDepthPipeline = try device.makeRenderPipelineState(descriptor: solidDepth)
+            guard let nearness = library.makeFunction(name: "nearnessKernel") else { return nil }
+            nearnessPipeline = try device.makeComputePipelineState(function: nearness)
         } catch {
+            print("SHADER ERROR: \(error)")
             return nil
         }
         let samplerDescriptor = MTLSamplerDescriptor()
@@ -192,24 +224,26 @@ final class Renderer: @unchecked Sendable {
     /// `layer` の次の drawable に描く。空くまで呼んだ側を待たせる。
     func draw(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
-        models: [String: RenderModel] = [:], into layer: CAMetalLayer
+        models: [String: RenderModel] = [:], blending: Blending? = nil, into layer: CAMetalLayer
     ) {
         guard let drawable = layer.nextDrawable() else { return }
-        draw(regions: regions, layers: layers, frames: frames, models: models, into: drawable)
+        draw(regions: regions, layers: layers, frames: frames, models: models, blending: blending, into: drawable)
     }
 
     /// 1 枚の drawable に、領域を全部描く。`frames` は映像の名前で、`models` は面に書かれたモデルの場所で引く。
+    /// `blending` が無ければ、どの領域もそのままの明るさで映す。
     ///
     /// 描いた絵 (`SourceFrame`) は投入が終わるまで持ち続ける — 持っている間は受け手が面を
     /// 送り手へ返さないので、GPU が読んでいる途中に上書きされない。
     func draw(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
-        models: [String: RenderModel] = [:], into drawable: any CAMetalDrawable,
+        models: [String: RenderModel] = [:], blending: Blending? = nil, into drawable: any CAMetalDrawable,
         presented: (@Sendable (_ presentedTime: Double, _ frames: [SourceFrame]) -> Void)? = nil
     ) {
         guard let commands = queue.makeCommandBuffer(),
-            let used = encode(regions: regions, layers: layers, frames: frames, models: models, into: drawable.texture,
-                on: commands)
+            let used = encode(
+                regions: regions, layers: layers, frames: frames, models: models, blending: blending,
+                into: drawable.texture, on: commands)
         else { return }
         let holding = used.frames
         if let presented {
@@ -235,13 +269,15 @@ final class Renderer: @unchecked Sendable {
     ///
     /// GPU が描き終わるまで呼んだ側を待たせるので、画面に出し続ける道では使わない。
     ///
-    /// - Parameter texture: 描く先。形式は `drawablePixelFormat`。
+    /// - Parameter texture: 描く先。形式は `init(targetFormat:)` に渡したもの。
     func draw(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
-        models: [String: RenderModel] = [:], into texture: any MTLTexture
+        models: [String: RenderModel] = [:], blending: Blending? = nil, into texture: any MTLTexture
     ) -> Cost? {
         guard let commands = queue.makeCommandBuffer(),
-            let used = encode(regions: regions, layers: layers, frames: frames, models: models, into: texture, on: commands)
+            let used = encode(
+                regions: regions, layers: layers, frames: frames, models: models, blending: blending, into: texture,
+                on: commands)
         else { return nil }
         commands.commit()
         withExtendedLifetime(used.frames) { commands.waitUntilCompleted() }
@@ -252,7 +288,7 @@ final class Renderer: @unchecked Sendable {
     /// 窓も表示装置も使わずに 1 枚描き、画素を読み戻す。描けなければ `nil`。
     func image(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
-        models: [String: RenderModel] = [:], width: Int, height: Int
+        models: [String: RenderModel] = [:], blending: Blending? = nil, width: Int, height: Int
     ) -> ProjectionImage? {
         guard ProjectionImage.sides.contains(width), ProjectionImage.sides.contains(height) else { return nil }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -260,7 +296,8 @@ final class Renderer: @unchecked Sendable {
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor),
-            draw(regions: regions, layers: layers, frames: frames, models: models, into: texture) != nil
+            draw(regions: regions, layers: layers, frames: frames, models: models, blending: blending, into: texture)
+                != nil
         else { return nil }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         texture.getBytes(
@@ -271,7 +308,7 @@ final class Renderer: @unchecked Sendable {
     /// `target` に領域を全部描く投入を積む。描いた絵 (`frames`) は、投入が終わるまで持ち続ける。
     private func encode(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
-        models: [String: RenderModel], into target: any MTLTexture, on commands: any MTLCommandBuffer
+        models: [String: RenderModel], blending: Blending?, into target: any MTLTexture, on commands: any MTLCommandBuffer
     ) -> (frames: [SourceFrame], layerCount: Int)? {
         // 頂点が多くてパスを分けて描くことになると、途中の絵を書き出す場所が要る。タイルメモリだけに置くと
         // 投入が失敗する (MTLCommandBufferError.memoryless)。4 隅の面とマスクだけなら、そこまで増えない
@@ -354,7 +391,14 @@ final class Renderer: @unchecked Sendable {
                 layerCount += 1
             }
 
-            encoder.setRenderPipelineState(finishPipeline)
+            if let blending, let stage = blending.stages[region.id],
+                encodeWeights(blending, stage: stage, of: region, on: encoder)
+            {
+                encoder.setRenderPipelineState(blendPipeline)
+            } else {
+                encoder.setRenderPipelineState(finishPipeline)
+            }
+            encoder.setDepthStencilState(depthUse.ignored)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         encoder.endEncoding()
@@ -376,10 +420,7 @@ final class Renderer: @unchecked Sendable {
                 ShapeVertex.inputToTexture(bottomRowFirst: source.bottomRowFirst) * cropped.matrix))
         var flags = Self.flags(source)
 
-        encoder.setRenderPipelineState(depthResetPipeline)
-        encoder.setDepthStencilState(depthUse.reset)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-
+        resetDepth(on: encoder)
         encoder.setVertexBuffer(model.vertices, offset: 0, index: 0)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<ModelUniforms>.stride, index: 1)
         encoder.setRenderPipelineState(modelDepthPipeline)
@@ -393,6 +434,12 @@ final class Renderer: @unchecked Sendable {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: model.vertexCount)
         encoder.setDepthStencilState(depthUse.ignored)
         return true
+    }
+
+    private func resetDepth(on encoder: any MTLRenderCommandEncoder) {
+        encoder.setRenderPipelineState(depthResetPipeline)
+        encoder.setDepthStencilState(depthUse.reset)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     /// 映像の読み方。1: 断片で sRGB の曲線を外す / 2: 乗算済み。
@@ -430,14 +477,21 @@ final class Renderer: @unchecked Sendable {
 
     /// マスクの頂点を断片シェーダの buffer(2) に置く。置けなければ `false`。
     private func setPoints(_ points: [SIMD2<Float>], on encoder: any MTLRenderCommandEncoder) -> Bool {
-        let length = MemoryLayout<SIMD2<Float>>.stride * points.count
+        setFragmentValues(points, index: 2, on: encoder)
+    }
+
+    /// 値の並びを断片シェーダの buffer に置く。置けなければ `false`。
+    private func setFragmentValues<Value>(
+        _ values: [Value], index: Int, on encoder: any MTLRenderCommandEncoder
+    ) -> Bool {
+        let length = MemoryLayout<Value>.stride * values.count
         // setFragmentBytes は 4 KB まで
         if length <= 4096 {
-            encoder.setFragmentBytes(points, length: length, index: 2)
+            encoder.setFragmentBytes(values, length: length, index: index)
             return true
         }
-        guard let buffer = device.makeBuffer(bytes: points, length: length) else { return false }
-        encoder.setFragmentBuffer(buffer, offset: 0, index: 2)
+        guard let buffer = device.makeBuffer(bytes: values, length: length) else { return false }
+        encoder.setFragmentBuffer(buffer, offset: 0, index: index)
         return true
     }
 
@@ -460,7 +514,7 @@ final class Renderer: @unchecked Sendable {
     }
 
     /// 領域の中の位置 (0〜1、左上が原点) を、`rect` に置いたときのクリップ座標へ写す行列 (同次座標)。
-    private static func regionToClip(_ rect: MappingConfig.Rect) -> simd_double3x3 {
+    static func regionToClip(_ rect: MappingConfig.Rect) -> simd_double3x3 {
         simd_double3x3(
             columns: (
                 SIMD3(rect.width * 2, 0, 0), SIMD3(0, -rect.height * 2, 0), SIMD3(rect.x * 2 - 1, 1 - rect.y * 2, 1)
@@ -490,9 +544,107 @@ final class Renderer: @unchecked Sendable {
             ))
     }
 
-    private static func float(_ matrix: simd_double3x3) -> simd_float3x3 {
+    static func float(_ matrix: simd_double3x3) -> simd_float3x3 {
         simd_float3x3(
             columns: (SIMD3<Float>(matrix.columns.0), SIMD3<Float>(matrix.columns.1), SIMD3<Float>(matrix.columns.2)))
+    }
+
+    // MARK: - 重なりの重み
+
+    /// 設定のとおりに重みを掛ける材料を作る。台ごとのモデルの奥行きの絵は、見せているモデルか視点が前と
+    /// 変わったときだけ描き直す。GPU のメモリに置けなければ `nil`。
+    func blending(for config: MappingConfig, models: [String: RenderModel]) -> Blending? {
+        let scene = BlendSolids.Scene(config, models: models)
+        let solids: BlendSolids
+        if let last = reused.withLockUnchecked({ $0.solids }), last.scene == scene {
+            solids = last
+        } else {
+            guard let made = BlendSolids(scene, device: device), render(made) else { return nil }
+            reused.withLockUnchecked { $0.solids = made }
+            solids = made
+        }
+        return Blending(config, solids: solids)
+    }
+
+    /// 台ごとに、モデルの奥行きの絵と、隠れる境からの近さの絵を描く。同じ列に後から積む投入は、描き終わった
+    /// 絵を読む。
+    private func render(_ solids: BlendSolids) -> Bool {
+        guard !solids.solids.isEmpty else { return true }
+        guard let commands = queue.makeCommandBuffer() else { return false }
+        for slice in solids.scene.projectors.indices {
+            let pass = MTLRenderPassDescriptor()
+            pass.depthAttachment.texture = solids.depths
+            pass.depthAttachment.slice = slice
+            pass.depthAttachment.loadAction = .clear
+            pass.depthAttachment.clearDepth = 1
+            pass.depthAttachment.storeAction = .store
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
+            encoder.setRenderPipelineState(solidDepthPipeline)
+            encoder.setDepthStencilState(depthUse.nearest)
+            for solid in solids.solids {
+                let projectors = solid.projectors.contents().assumingMemoryBound(to: BlendSolids.Projector.self)
+                draw(solid.model, modelToClip: projectors[slice].modelToClip, on: encoder)
+            }
+            encoder.endEncoding()
+        }
+        guard let encoder = commands.makeComputeCommandEncoder() else { return false }
+        encoder.setComputePipelineState(nearnessPipeline)
+        encoder.setTexture(solids.depths, index: 0)
+        encoder.setTexture(solids.nearness, index: 1)
+        encoder.dispatchThreads(
+            MTLSize(width: BlendSolids.side, height: BlendSolids.side, depth: solids.scene.projectors.count),
+            threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        encoder.endEncoding()
+        commands.commit()
+        return true
+    }
+
+    /// 領域の画素ごとの重みを、重ね終えた絵の alpha に置く。置けなければ `false`。
+    private func encodeWeights(
+        _ blending: Blending, stage: Blending.Stage, of region: MappingConfig.Region,
+        on encoder: any MTLRenderCommandEncoder
+    ) -> Bool {
+        guard setFragmentValues(stage.projectors, index: 2, on: encoder) else { return false }
+        let solids = blending.solids
+        var count = UInt32(stage.projectors.count)
+        var regionToLocal = stage.regionToLocal
+        encoder.setFragmentTexture(solids.depths, index: 0)
+        encoder.setFragmentTexture(solids.nearness, index: 1)
+        encoder.setFragmentBytes(&count, length: MemoryLayout<UInt32>.stride, index: 1)
+        encoder.setFragmentBytes(&regionToLocal, length: MemoryLayout<simd_float3x3>.stride, index: 3)
+        encoder.setRenderPipelineState(stageWeightPipeline)
+        encoder.setDepthStencilState(depthUse.ignored)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+
+        // モデルのある画素は、一番手前の面の重みで置き換える
+        guard let slice = solids.slices[region.id], let matrix = solids.scene.projectors[slice].view.matrix else {
+            return true
+        }
+        let toClip = Self.regionToClip(region.rect) * matrix
+        func modelToClip(_ model: RenderModel) -> simd_float4x4 {
+            Self.modelToClip(toClip, origin: model.bounds.center, depth: solids.scene.projectors[slice].depth)
+        }
+        resetDepth(on: encoder)
+        encoder.setRenderPipelineState(modelDepthPipeline)
+        encoder.setDepthStencilState(depthUse.nearest)
+        for solid in solids.solids { draw(solid.model, modelToClip: modelToClip(solid.model), on: encoder) }
+        encoder.setRenderPipelineState(solidWeightPipeline)
+        encoder.setDepthStencilState(depthUse.visible)
+        var order = SIMD2(UInt32(slice), UInt32(solids.scene.projectors.count))
+        encoder.setFragmentBytes(&order, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 1)
+        for solid in solids.solids {
+            encoder.setFragmentBuffer(solid.projectors, offset: 0, index: 2)
+            draw(solid.model, modelToClip: modelToClip(solid.model), on: encoder)
+        }
+        return true
+    }
+
+    /// 色を読まずに、モデルの形だけを描く。
+    private func draw(_ model: RenderModel, modelToClip: simd_float4x4, on encoder: any MTLRenderCommandEncoder) {
+        var uniforms = ModelUniforms(modelToClip: modelToClip, coordinateToTexture: matrix_identity_float3x3)
+        encoder.setVertexBuffer(model.vertices, offset: 0, index: 0)
+        encoder.setVertexBytes(&uniforms, length: MemoryLayout<ModelUniforms>.stride, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: model.vertexCount)
     }
 
     /// 専用の受け渡しの面を、`rgba8Unorm_srgb` の texture に包む。面の識別子で覚えておく。
@@ -535,6 +687,7 @@ final class Renderer: @unchecked Sendable {
 
         struct ModelVertex {
             packed_float3 position;
+            packed_float3 normal;
             float2 coordinate;
         };
 

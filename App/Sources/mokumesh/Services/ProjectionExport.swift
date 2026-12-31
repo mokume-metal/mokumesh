@@ -36,6 +36,8 @@ struct ProjectionImage {
 enum ProjectionExport {
     enum Failure: Error, Equatable {
         case noDevice
+        /// 重なりの重みの材料を、GPU のメモリに置けない。
+        case noMemory
         case notDrawn(MappingConfig.OutputID)
         case notWritten(String)
         /// 読めないモデルか、決まらない視点がある。
@@ -59,6 +61,7 @@ enum ProjectionExport {
         library.update(config)
         let problems = library.problems + config.viewProblems
         guard problems.isEmpty else { throw Failure.notReady(problems) }
+        guard let blending = renderer.blending(for: config, models: library.models) else { throw Failure.noMemory }
 
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return try config.outputs.enumerated().map { index, output in
@@ -66,8 +69,8 @@ enum ProjectionExport {
             let picked = size ?? PixelSize(width: model.width, height: model.height)
             guard let width = Int(exactly: picked.width.rounded()), let height = Int(exactly: picked.height.rounded()),
                 let image = renderer.image(
-                    regions: output.regions, layers: config.layers, frames: frames, models: library.models, width: width,
-                    height: height)
+                    regions: output.regions, layers: config.layers, frames: frames, models: library.models,
+                    blending: blending, width: width, height: height)
             else { throw Failure.notDrawn(output.id) }
             let url = folder.appendingPathComponent("output-\(index + 1).png")
             guard let picture = image.cgImage,
