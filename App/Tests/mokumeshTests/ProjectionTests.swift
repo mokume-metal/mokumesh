@@ -58,12 +58,12 @@ struct ProjectionTests {
         let (width, height) = Self.size
         let config = MappingConfig(
             layers: layers, outputs: [.init(display: .init(name: "PJ", id: 0), regions: regions)])
-        let blending = blended ? try #require(renderer.blending(for: config, models: [:])) : nil
+        let weights: Blending = try #require(renderer.blending(for: config, models: [:]))
         let image = try #require(
             renderer.image(
                 regions: regions, layers: layers, frames: try pictures.mapValues { try $0.frame(for: renderer) },
-                models: try solids.mapValues { try $0.model(for: renderer) }, blending: blending, width: width,
-                height: height),
+                models: try solids.mapValues { try $0.model(for: renderer) }, blending: blended ? weights : nil,
+                width: width, height: height),
             sourceLocation: sourceLocation)
         let reference = ProjectionReference(
             regions: regions, layers: layers, pictures: pictures, width: width, height: height, projectors: projectors,

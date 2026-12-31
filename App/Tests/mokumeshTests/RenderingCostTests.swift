@@ -71,9 +71,10 @@ struct RenderingCostTests {
         let layers = try Self.layers(content, regions: regions)
         try measure(content.rawValue, regions: regions, layers: layers, side: side, renderer: renderer)
         let config = MappingConfig(layers: layers, outputs: [.init(display: .init(name: "", id: 0), regions: regions)])
+        let blending: Blending = try #require(renderer.blending(for: config, models: [:]))
         try measure(
             "\(content.rawValue) (ブレンド)", regions: regions, layers: layers, side: side, renderer: renderer,
-            blending: #require(renderer.blending(for: config, models: [:])))
+            blending: blending)
     }
 
     /// 箱のまわりに台を等しい間隔で並べ、どの面も数台で照らす。
@@ -95,9 +96,10 @@ struct RenderingCostTests {
         try measure(
             "壁 1 枚 + 立体", regions: regions, layers: layers, side: side, renderer: renderer, models: models)
         let config = MappingConfig(layers: layers, outputs: [.init(display: .init(name: "", id: 0), regions: regions)])
+        let blending: Blending = try #require(renderer.blending(for: config, models: models))
         try measure(
             "壁 1 枚 + 立体 (ブレンド)", regions: regions, layers: layers, side: side, renderer: renderer, models: models,
-            blending: #require(renderer.blending(for: config, models: models)))
+            blending: blending)
     }
 
     private func measure(
