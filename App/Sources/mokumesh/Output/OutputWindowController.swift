@@ -13,7 +13,7 @@ import MokumeshMapping
 final class OutputWindowController: NSObject, NSWindowDelegate {
     private unowned let context: AppContext
     private var windows: [MappingConfig.OutputID: OutputWindow] = [:]
-    /// 提示の時刻を受け取る先 (計測)。出力の窓にだけ渡す。
+    /// 提示の時刻を受け取る先 (計測)。窓を開く前に決める。ペインの提示は計測に混ぜない。
     var presented: (@Sendable (Double, [SourceFrame]) -> Void)?
     /// 計測のときは、窓が他の窓の後ろに回って提示が止まらないよう前面に浮かせる。
     var floatsWindows = false
@@ -38,12 +38,11 @@ final class OutputWindowController: NSObject, NSWindowDelegate {
                 continue
             }
             let window = OutputWindow(
-                outputID: output.id, target: target, screen: screen, index: index, context: context
+                outputID: output.id, target: target, screen: screen, index: index, context: context, presented: presented
             ) { [weak self] in
                 self?.escape(from: output.id)
             }
             window.delegate = self
-            window.presented = presented
             if floatsWindows, case .window = target { window.level = .floating }
             window.orderFrontRegardless()
             windows[output.id] = window

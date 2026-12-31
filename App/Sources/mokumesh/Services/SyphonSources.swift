@@ -10,16 +10,20 @@ import Syphon
 ///
 /// 繋ぐのは、いずれかの領域がその映像を映しているときだけで、映さなくなったら切る。
 /// 一覧は Syphon の公示 (distributed notification) で更新されるので、main の run loop が
-/// 回っている必要がある (アプリでは回っている)。
-@MainActor
-final class SyphonSources {
+/// 回っている必要がある (アプリでは回っている)。一覧と、送り手に繋ぐ `SyphonMetalClient` は Syphon が
+/// 錠で守っているので、main thread の外から使ってよい。
+final class SyphonSources: @unchecked Sendable {
     static let prefix = "syphon:"
 
     private let device: any MTLDevice
+    /// 触るのは取り込む thread (`pull`) だけ。
     private var clients: [String: SyphonMetalClient] = [:]
 
+    /// main で作る。公示は、一覧を初めて使った thread の run loop に届く。
+    @MainActor
     init(device: any MTLDevice) {
         self.device = device
+        _ = SyphonServerDirectory.shared()
     }
 
     /// いま見えている Syphon の送り手の名前。
@@ -52,11 +56,6 @@ final class SyphonSources {
             frames[stream] = SourceFrame(syphon: texture, arrivedHostTime: HostTime.now())
         }
         return frames
-    }
-
-    func stopAll() {
-        for client in clients.values { client.stop() }
-        clients = [:]
     }
 
     private func client(for stream: String) -> SyphonMetalClient? {

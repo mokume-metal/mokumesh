@@ -24,7 +24,7 @@ reuse-lint:
 
 ci-check: build test schemas reuse-lint ## CI と同一の検査 — push 前に通す
 
-# 領域の数を変えて、描くのにかかる GPU の時間とメモリを測る (#64)。ci-check には入れない —
+# 領域と出力の数を変えて、描くのにかかる時間とメモリを測る (#64・#65)。ci-check には入れない —
 # 合否を決めない計測で、値は GPU に依る。debug の数字を根拠にしないよう release で組む
 gpu-time:
 	MOKUMESH_GPU_TIME=1 swift test --package-path App -c release -Xswiftc -enable-testing --filter RenderingCostTests

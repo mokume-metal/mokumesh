@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
 
 採用 (2026-12-30・[#54](https://github.com/mokume-metal/mokumesh/issues/54))。ADR-0001 決定 5・決定 6 と、ADR-0002 決定 1・2 を一部改める。ADR-0004 は本体の名乗りを入力にする設計 ([#45](https://github.com/mokume-metal/mokumesh/issues/45)) の番号である。
 
-決定 4 の中間の絵と仕上げ、決定 3 の三角形は実装した ([#64](https://github.com/mokume-metal/mokumesh/issues/64))。残りはまだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
+決定 4 の中間の絵と仕上げ、決定 3 の三角形は [#64](https://github.com/mokume-metal/mokumesh/issues/64) で、決定 4 の更新のそろえ方と main thread の外での描画は [#65](https://github.com/mokume-metal/mokumesh/issues/65) で実装した。残りはまだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
 
 ## 文脈
 
@@ -65,6 +65,12 @@ SPDX-License-Identifier: MIT
 2. ブレンドの重み、明るさと色の補正、黒の浮きの補正を掛け、最後に 1 回だけ量子化する
 
 描画は main thread の外で行う。1 回の更新では、映像を 1 度だけ取り込み、その Mac のすべての出力が同じフレームを使う。
+
+更新は、出力の載っている表示装置のうち、いちばん速いものに合わせて起こす。遅い表示装置には、周期の比だけ間を空けて配る。同じ速さの表示装置どうしは、同じ更新を映す。描画は出力ごとに分け、描く先が空くのを待つ出力があっても、他の出力を止めない。ペインは編集の目印と合わせるため main thread で描き、最後の更新の映像を使う。
+
+**代償 (更新)**: 表示装置どうしで画面が替わる瞬間はそろわない。同じ更新の絵でも、後から替わる表示装置には 1 周期未満だけ遅れて出る。出力の窓で台形補正の 4 隅をドラッグしている間は、main thread で描く目印より、絵が数コマ遅れることがある。
+
+**退けた案 (更新)**: 表示装置ごとに、自分の更新のたびに最新の映像を取り込む。替わる瞬間が少し違うだけの 2 台で、片方だけが新しいフレームを使うことがある。
 
 **代償**: 中間の絵を通すので、映る層が少ない場面では GPU の時間が少し増える。M3 Max で 1920×1080 を 9 台、壁 1 枚だけのとき、1 枚あたり約 0.28 ms が約 0.33 ms になった ([#64](https://github.com/mokume-metal/mokumesh/issues/64) で測った)。
 
