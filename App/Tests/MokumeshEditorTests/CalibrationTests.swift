@@ -214,6 +214,12 @@ struct CalibrationTests {
         #expect(!session.isCalibrating)
         session.isCalibrating = false
         #expect(session.showsKeystoneHandles)
+
+        // 別の設定に替えたら、前のモデルの頂点を持ち越さない
+        session.isCalibrating = true
+        session.selectCalibrationVertex(Self.box[0])
+        session.finishCalibration()
+        #expect(!session.isCalibrating && session.calibrationVertex == nil)
     }
 
     @Test("近い印を掴み、重なっていれば、いま動かす印を優先する")

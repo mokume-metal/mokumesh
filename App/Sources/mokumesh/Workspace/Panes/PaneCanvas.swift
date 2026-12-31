@@ -200,6 +200,17 @@ enum PaneDrawing {
             .fixedSize()
     }
 
+    /// 頂点の印に添える札。映像の色に埋もれないよう、黒い地に載せる。
+    static func calibrationTag(_ text: String, selected: Bool) -> some View {
+        Text(text)
+            .font(.caption2.weight(.bold).monospacedDigit())
+            .foregroundStyle(calibration(selected: selected))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(.black.opacity(0.7), in: .capsule)
+            .fixedSize()
+    }
+
     /// 隅や辺を掴む取っ手 (ペインの点の中心に置く小さな四角)。
     static func handle(at point: Point, _ viewport: Viewport, filled: Bool) -> some View {
         let view = viewport.toView(point)

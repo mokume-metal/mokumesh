@@ -74,6 +74,12 @@ extension EditorSession {
         }
     }
 
+    /// 合わせるのをやめ、選んでいた頂点も忘れる。別の設定に替えたときに呼ぶ。
+    public func finishCalibration() {
+        isCalibrating = false
+        selectCalibrationVertex(nil)
+    }
+
     /// 選んでいる領域 (出力を選んでいれば、その最初の領域)。
     var selectedRegion: MappingConfig.RegionID? {
         switch selection.primary {
@@ -143,7 +149,7 @@ extension EditorSession {
             }
             let errors = calibrationMarks(in: region).compactMap(\.error)
             let largest = errors.max() ?? 0
-            return "合いました。ずれは最大 \(Self.pixels(largest)) です。"
+            return "合いました。ずれは最大 \(Self.pixels(largest))です。"
         } catch {
             var lines: [String] = []
             if let shortage = MappingConfig.View.shortage(of: points) {
@@ -153,7 +159,7 @@ extension EditorSession {
                         "うち \(shortage.offPlaneCount) 点は、合わせた点の多くが載っている平面から外れた頂点にします。")
                 }
                 if points.count >= 4, shortage.offPlaneCount == 2 {
-                    lines.append("平らな面だけに映すなら、「4 隅」で合わせられます。")
+                    lines.append("平らな面だけなら「4 隅」で合わせられます。")
                 }
             } else if error == .inconsistent {
                 lines.append("点の組が食い違っています。選んだ頂点と、印を置いた角が同じかを確かめてください。")

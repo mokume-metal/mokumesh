@@ -175,16 +175,20 @@ private struct PaneButton: View {
     }
 }
 
-/// 操作窓の下端に浮く状態のカプセル。受け手の不具合・見つからない表示装置・最後の知らせを、
-/// 出すものがあるときだけ出す (チャンネルは窓の subtitle にある)。
+/// 操作窓の下端に浮く状態のカプセル。受け手の不具合・見つからない表示装置・モデルが映らない訳・最後の
+/// 知らせを、出すものがあるときだけ出す (チャンネルは窓の subtitle にある)。
 struct StatusCapsule: View {
     let context: AppContext
 
     var body: some View {
         let error = context.status.receiverError
         let missing = context.session.missingDisplays.map(\.display.name)
+        // 合わせている間は、あと何が要るかをモデルのペインが伝える
+        let problems =
+            context.hub.models.problems
+            + (context.session.isCalibrating ? [] : context.session.document.config.viewProblems)
         let message = context.status.message
-        if error != nil || !missing.isEmpty || message != nil {
+        if error != nil || !missing.isEmpty || !problems.isEmpty || message != nil {
             HStack(spacing: 12) {
                 if let error {
                     Label(error, systemImage: "antenna.radiowaves.left.and.right.slash")
@@ -196,6 +200,10 @@ struct StatusCapsule: View {
                         systemImage: "exclamationmark.triangle.fill"
                     )
                     .foregroundStyle(.yellow)
+                }
+                if !problems.isEmpty {
+                    Label(problems.joined(separator: " / "), systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
                 }
                 if let message {
                     Text(message).foregroundStyle(.secondary)

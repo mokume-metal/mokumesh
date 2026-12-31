@@ -21,6 +21,8 @@ struct ModelPane: View {
     private static let aspect = frame.width / frame.height
     /// 頂点を選べる距離 (point)。
     private static let pickRadius = 14.0
+    /// 案内の高さ (point)。文の行数が変わっても、モデルの絵が動かないように決めておく。
+    private static let guideHeight = 104.0
 
     var body: some View {
         let outlines = context.hub.models.outlines(in: session.document.config)
@@ -55,9 +57,10 @@ struct ModelPane: View {
             .foregroundStyle(.secondary)
         }
         .font(.callout)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .minimumScaleFactor(0.7)
         .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.guideHeight, alignment: .bottomLeading)
     }
 
     private func canvas(
@@ -153,11 +156,8 @@ private struct ModelMarks: View {
                 if let at = position(mark.model) {
                     let color = PaneDrawing.calibration(selected: mark.isSelected)
                     Circle().fill(color).frame(width: 9, height: 9).position(at)
-                    Text("\(mark.number)")
-                        .font(.caption2.weight(.bold).monospacedDigit())
-                        .foregroundStyle(color)
-                        .shadow(color: .black, radius: 1)
-                        .position(x: at.x + 11, y: at.y - 9)
+                    PaneDrawing.calibrationTag("\(mark.number)", selected: mark.isSelected)
+                        .position(x: at.x + 13, y: at.y - 11)
                 }
             }
         }

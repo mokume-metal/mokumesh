@@ -29,12 +29,11 @@ struct CalibrationOverlay: View {
                 }
                 crosshair(at).stroke(
                     color, style: StrokeStyle(lineWidth: mark.isSelected ? 2 : 1, dash: mark.isPlaced ? [] : [3, 2]))
-                Text(label(mark))
-                    .font(.caption2.weight(.bold).monospacedDigit())
-                    .foregroundStyle(color)
-                    .shadow(color: .black, radius: 1)
-                    .fixedSize()
-                    .offset(x: at.x + 9, y: at.y - 18)
+                // 右と上の端に近い印では、札を左と下に置いて、ペインの端で切れないようにする
+                let isRight = mark.image.x > 0.6, isTop = mark.image.y < 0.1
+                PaneDrawing.calibrationTag(label(mark), selected: mark.isSelected)
+                    .frame(width: 0, alignment: isRight ? .trailing : .leading)
+                    .offset(x: at.x + (isRight ? -8 : 8), y: at.y + (isTop ? 7 : -21))
             }
         }
     }
@@ -86,7 +85,8 @@ extension View {
                 case .upArrow: command = .move(x: 0, y: -1)
                 case .downArrow: command = .move(x: 0, y: 1)
                 case .return: command = .place
-                case .delete, .deleteForward:
+                // ⌫ のキーが送る文字は U+007F で、`.delete` (U+0008) とは別になる
+                case .delete, .deleteForward, KeyEquivalent("\u{7F}"):
                     // ⌘⌫ (選んだものを消す) は通す
                     if press.modifiers.contains(.command) { return .ignored }
                     command = .remove
