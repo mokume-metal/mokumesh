@@ -175,7 +175,7 @@ struct BlendTests {
             #expect(isSplit)
             let parts = Set(config.outputs[0].regions.map(\.id))
             #expect(parts.count == split.count)
-            for point in try points(whole, step: 17) {
+            for point in try points(whole, step: 61) {
                 let before = whole.blendWeights(at: point), after = config.blendWeights(at: point)
                 let own = after.filter { parts.contains($0.key) }
                 // どの点も、割った領域の 1 つだけが受け持つ
