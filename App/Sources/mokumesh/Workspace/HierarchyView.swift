@@ -159,7 +159,7 @@ struct HierarchyView: View {
     /// 層の記号。マスクは覆う側で変える (外側を覆う = 窓・内側を覆う = 塗り)。
     private static func symbol(_ layer: MappingConfig.Layer) -> String {
         switch layer {
-        case .surface: "square.on.square"
+        case .surface(let surface): surface.modelPath == nil ? "square.on.square" : "cube"
         case .mask(let mask): mask.inverted ? "square.dashed.inset.filled" : "square.dashed"
         }
     }

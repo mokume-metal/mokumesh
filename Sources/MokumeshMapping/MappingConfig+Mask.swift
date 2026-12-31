@@ -93,6 +93,7 @@ extension MappingConfig {
     ///
     /// 描画 (`Renderer`) は層を並びの順に重ね、マスクは覆うところを不透明の黒で塗る。上から見て
     /// 最初に当たるものが見えるので、これと同じになる。描画の約束を GPU なしで確かめるための参照。
+    /// モデルの面は、形がファイルにあってここでは分からないので、無いものとして数えない。
     public func layerShown(atRegion point: Point, in region: Region) -> LayerID? {
         for layer in layers.reversed() {
             switch layer {

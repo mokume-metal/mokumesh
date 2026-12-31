@@ -38,6 +38,8 @@ enum ProjectionExport {
         case noDevice
         case notDrawn(MappingConfig.OutputID)
         case notWritten(String)
+        /// 読めないモデルか、決まらない視点がある。
+        case notReady([String])
     }
 
     /// 出力を並びの順に `output-1.png` から書き、書いた場所を返す。フォルダは無ければ作る。
@@ -53,6 +55,10 @@ enum ProjectionExport {
             patterns[stream] = TestPattern.Spec(width: 1920, height: 1080, number: index + 1, name: stream)
         }
         let frames = TestPatternTextures(device: renderer.device).frames(for: patterns)
+        let library = ModelLibrary(device: renderer.device)
+        library.update(config)
+        let problems = library.problems + config.viewProblems
+        guard problems.isEmpty else { throw Failure.notReady(problems) }
 
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return try config.outputs.enumerated().map { index, output in
@@ -60,7 +66,8 @@ enum ProjectionExport {
             let picked = size ?? PixelSize(width: model.width, height: model.height)
             guard let width = Int(exactly: picked.width.rounded()), let height = Int(exactly: picked.height.rounded()),
                 let image = renderer.image(
-                    regions: output.regions, layers: config.layers, frames: frames, width: width, height: height)
+                    regions: output.regions, layers: config.layers, frames: frames, models: library.models, width: width,
+                    height: height)
             else { throw Failure.notDrawn(output.id) }
             let url = folder.appendingPathComponent("output-\(index + 1).png")
             guard let picture = image.cgImage,
@@ -76,9 +83,12 @@ enum ProjectionExport {
     /// `--render` の本体。書いた場所を 1 行ずつ出し、終了コードを返す。
     static func run(config path: String, folder: String, size: PixelSize?) -> Int32 {
         do {
-            let config = try MappingConfig.decode(Data(contentsOf: URL(fileURLWithPath: path)))
+            let config = try MappingConfig.load(from: URL(fileURLWithPath: path))
             for url in try write(config, to: URL(fileURLWithPath: folder), size: size) { print(url.path) }
             return 0
+        } catch Failure.notReady(let problems) {
+            FileHandle.standardError.write(Data(problems.map { "\($0)\n" }.joined().utf8))
+            return 1
         } catch {
             FileHandle.standardError.write(Data("投影の絵を書き出せない: \(path): \(error)\n".utf8))
             return 1

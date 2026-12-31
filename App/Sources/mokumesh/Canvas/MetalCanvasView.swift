@@ -53,6 +53,6 @@ final class MetalCanvasView: MetalLayerView {
         guard let renderer = hub.renderer, isDrawable, let scene = scene(bounds.size) else { return }
         renderer.draw(
             regions: scene.regions, layers: scene.layers, frames: hub.framesForDrawing(patterns: scene.patterns),
-            into: metalLayer)
+            models: hub.models.models, into: metalLayer)
     }
 }

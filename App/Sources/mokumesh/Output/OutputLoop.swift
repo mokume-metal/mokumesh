@@ -12,6 +12,8 @@ struct OutputScene: Sendable {
     var layers: [MappingConfig.Layer]
     /// 層が使うテスト用の模様の絵。届いた映像に混ぜる。
     var patterns: [String: SourceFrame] = [:]
+    /// 面が使うモデル。面に書かれた場所で引く。
+    var models: [String: RenderModel] = [:]
 }
 
 /// 1 回の更新のうち、出力 1 つに渡す分。
@@ -60,7 +62,7 @@ final class OutputLane: @unchecked Sendable {
                 renderer.draw(
                     regions: update.scene.regions, layers: update.scene.layers,
                     frames: update.frames.merging(update.scene.patterns) { _, pattern in pattern },
-                    into: drawable, presented: presented)
+                    models: update.scene.models, into: drawable, presented: presented)
             }
         }
     }

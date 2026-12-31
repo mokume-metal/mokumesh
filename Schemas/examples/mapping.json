@@ -2,12 +2,6 @@
   "channel" : "default",
   "layers" : [
     {
-      "corners" : [
-        { "x" : 0, "y" : 0 },
-        { "x" : 3640, "y" : 0 },
-        { "x" : 3640, "y" : 1080 },
-        { "x" : 0, "y" : 1080 }
-      ],
       "id" : "wall",
       "input" : [
         { "x" : 0, "y" : 0 },
@@ -17,16 +11,19 @@
       ],
       "kind" : "surface",
       "name" : "wall",
+      "shape" : {
+        "corners" : [
+          { "x" : 0, "y" : 0 },
+          { "x" : 3640, "y" : 0 },
+          { "x" : 3640, "y" : 1080 },
+          { "x" : 0, "y" : 1080 }
+        ],
+        "kind" : "quad"
+      },
       "stream" : "main",
       "visible" : true
     },
     {
-      "corners" : [
-        { "x" : 1500, "y" : 300 },
-        { "x" : 2200, "y" : 340 },
-        { "x" : 2180, "y" : 820 },
-        { "x" : 1520, "y" : 790 }
-      ],
       "id" : "box",
       "input" : [
         { "x" : 0.5, "y" : 0.5 },
@@ -36,6 +33,15 @@
       ],
       "kind" : "surface",
       "name" : "box",
+      "shape" : {
+        "corners" : [
+          { "x" : 1500, "y" : 300 },
+          { "x" : 2200, "y" : 340 },
+          { "x" : 2180, "y" : 820 },
+          { "x" : 1520, "y" : 790 }
+        ],
+        "kind" : "quad"
+      },
       "stream" : "main",
       "visible" : true
     },
@@ -117,5 +123,5 @@
       ]
     }
   ],
-  "schemaVersion" : 2
+  "schemaVersion" : 3
 }

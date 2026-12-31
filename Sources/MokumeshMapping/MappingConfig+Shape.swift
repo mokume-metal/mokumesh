@@ -32,7 +32,7 @@ public struct ShapeVertex: Equatable, Sendable {
 }
 
 extension MappingConfig.Surface {
-    /// 面の形を開いた三角形。頂点を 3 つずつ並べる。4 隅が四角形を成さなければ `nil`。
+    /// 4 隅の面を開いた三角形。頂点を 3 つずつ並べる。4 隅が四角形を成さないか、ほかの形なら `nil`。
     public var triangles: [ShapeVertex]? {
         guard let placed = Homography(corners: corners), let cropped = Homography(corners: input) else { return nil }
         let vertices = MappingConfig.Quad.unit.map { corner in
@@ -52,13 +52,15 @@ extension MappingConfig.Region {
 }
 
 extension MappingConfig.Layer {
-    /// 受け持つ範囲 `placement` の中に、この層が描くものがあるか。隠した層には無い。
+    /// 受け持つ範囲 `placement` の中に、この層が描くものがあるか。隠した層には無い。モデルの面は
+    /// ステージに無いので、ここでは無いとする (`MappingConfig.View.depthRange(of:)` で決める)。
     ///
     /// 面は範囲と重なるか、マスクは範囲のどこかを覆うかで決める。縁が触れるだけなら無いとする。
     public func isShown(in placement: MappingConfig.Rect) -> Bool {
         switch self {
         case .surface(let surface):
-            return surface.visible && Polygon.convex(surface.corners, overlaps: placement)
+            let corners = surface.corners
+            return surface.visible && !corners.isEmpty && Polygon.convex(corners, overlaps: placement)
         case .mask(let mask):
             guard mask.visible, let last = mask.points.last else { return false }
             let edges = zip([last] + mask.points, mask.points)
