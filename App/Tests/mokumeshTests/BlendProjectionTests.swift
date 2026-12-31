@@ -137,6 +137,20 @@ struct BlendProjectionTests {
         for light in lights { #expect(light.values.allSatisfy { $0 == 1 }) }
     }
 
+    @Test("1 つの出力を割っても、重なる台を含めて絵が変わらない")
+    func split_keeps_the_picture() throws {
+        let whole = Self.config(Self.grid(2, 2))
+        var split = whole
+        let isSplit = split.splitOutput(.init("r0"), into: SplitGrid(columns: 2, rows: 2), size: (240, 135))
+        #expect(isSplit)
+        let before = try Self.lights(whole, width: 240, height: 135)
+        let after = try Self.lights(split, width: 240, height: 135)
+        let worst = zip(before, after).map { before, after in
+            zip(before.values, after.values).map { abs(Double($0) - Double($1)) }.max() ?? 1
+        }
+        #expect(worst.allSatisfy { $0 <= 0.001 }, "出力ごとの差の最大 \(worst)")
+    }
+
     // MARK: - モデル
 
     private static let size = (width: 960, height: 540)

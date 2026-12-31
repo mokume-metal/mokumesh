@@ -17,7 +17,9 @@ struct Blending: Sendable {
     struct StageProjector {
         /// 自分の受け持つ範囲の左上からの位置 (ステージの画素) → この台の領域の中の位置 (0〜1)。
         var toRegion: simd_float3x3
-        /// 範囲の縁。x・y・z は縁までの距離を求める式、w は 0 なら横、1 なら縦の距離。
+        /// 受け持つ範囲の左・上・右・下。
+        var area: SIMD4<Float>
+        /// 届き方を測る縁。x・y・z は縁までの距離を求める式、w は 0 なら横、1 なら縦の距離。
         var edges: (simd_float4x4, simd_float4x4)
         var edgeCount: UInt32
         /// 奥行きの絵の番号。無ければ −1。
@@ -41,9 +43,10 @@ struct Blending: Sendable {
         self.solids = solids
         let regions = config.outputs.flatMap(\.regions)
         let lookup = Dictionary(regions.map { ($0.id, $0) }) { first, _ in first }
+        let blendRanges = config.blendRanges
         var stages: [MappingConfig.RegionID: Stage] = [:]
         for region in regions {
-            let ranges = config.blendRanges(for: region.id)
+            let ranges = blendRanges[region.id] ?? []
             // ほかに照らす台が無ければ、重みはどこでも 1
             let sharesSolids = solids.slices[region.id] != nil && solids.slices.count > 1
             guard ranges.count > 1 || (ranges.count == 1 && sharesSolids),
@@ -62,8 +65,13 @@ struct Blending: Sendable {
                         SIMD4<Float>(SIMD4(toStage.transpose * edge.line, edge.isVertical ? 1 : 0))
                     }
                     edges += Array(repeating: .zero, count: max(8 - edges.count, 0))
+                    let area = range.area
                     return StageProjector(
                         toRegion: Renderer.float(toRegion * toStage),
+                        area: SIMD4<Float>(
+                            SIMD4(
+                                area.x - placement.x, area.y - placement.y, area.maxX - placement.x,
+                                area.maxY - placement.y)),
                         edges: (
                             simd_float4x4(columns: (edges[0], edges[1], edges[2], edges[3])),
                             simd_float4x4(columns: (edges[4], edges[5], edges[6], edges[7]))
@@ -194,6 +202,7 @@ extension Blending {
     static let shaderSource = """
         struct StageProjector {
             float3x3 toRegion;
+            float4 area;
             float4 edges[8];
             uint edgeCount;
             int slice;
@@ -270,6 +279,7 @@ extension Blending {
         static float stageReach(
             float2 point, constant StageProjector &projector, depth2d_array<float> depths,
             texture2d_array<float> nearness) {
+            if (any(point < projector.area.xy) || any(point >= projector.area.zw)) return 0;
             float2 distance = INFINITY;
             for (uint index = 0; index < projector.edgeCount; index++) {
                 float4 edge = projector.edges[index];

@@ -101,25 +101,25 @@ struct BlendTests {
         config.updateRegion(id) { $0.placement.x = 1900 }
         #expect(weight(config, 0, 1820, 540) == 1)
         config.updateRegion(id) { $0.placement.x = 1720 }
-        #expect(config.blendRanges(for: .init("r0")).map(\.region.rawValue) == ["r0", "r1"])
+        #expect(config.blendRanges[.init("r0")]?.map(\.region.rawValue) == ["r0", "r1"])
         config.updateRegion(id) { $0.blend = false }
         #expect(config.blendWeights(at: Point(x: 1820, y: 540)) == [.init("r0"): 1])
-        #expect(config.blendRanges(for: .init("r0")).map(\.region.rawValue) == ["r0"])
-        #expect(config.blendRanges(for: id).isEmpty)
+        #expect(config.blendRanges[.init("r0")]?.map(\.region.rawValue) == ["r0"])
+        #expect(config.blendRanges[id] == nil)
     }
 
     @Test("重ならない台は、重みを決める台に入らない")
     func only_overlapping_projectors_count() {
         let nine = grid(3, 3)
-        #expect(Set(nine.blendRanges(for: .init("r0")).map(\.region.rawValue)) == ["r0", "r1", "r3", "r4"])
-        #expect(nine.blendRanges(for: .init("r4")).count == 9)
-        #expect(nine.blendRanges(for: .init("r4")).first?.region.rawValue == "r4")
+        #expect(Set(nine.blendRanges[.init("r0")]?.map(\.region.rawValue) ?? []) == ["r0", "r1", "r3", "r4"])
+        #expect(nine.blendRanges[.init("r4")]?.count == 9)
+        #expect(nine.blendRanges[.init("r4")]?.first?.region.rawValue == "r4")
         // 縁が触れるだけの台は重ならない
         let touching = config([
             .init(name: "左", placement: Rect(x: 0, y: 0, width: 100, height: 100)),
             .init(name: "右", placement: Rect(x: 100, y: 0, width: 100, height: 100)),
         ])
-        #expect(touching.blendRanges(for: .init("r0")).count == 1)
+        #expect(touching.blendRanges[.init("r0")]?.count == 1)
     }
 
     @Test("台形補正が領域の中に収まっていれば、重みは変わらない")
@@ -163,6 +163,49 @@ struct BlendTests {
                 return p.x < p.z
             })
         #expect(weight(config, 0, edge - 0.1, 20) < 1e-3)
+    }
+
+    @Test("隙間なく並べた台は 1 台と同じに扱い、出力を割っても、ほかの台の重みも割った台の重みも変わらない")
+    func split_keeps_weights() throws {
+        let whole = grid(2, 2)
+        // 横 3 つは 1920 を割り切り、縦 7 つは割り切れない
+        for split in [SplitGrid(columns: 2, rows: 1), SplitGrid(columns: 2, rows: 2), SplitGrid(columns: 3, rows: 7)] {
+            var config = whole
+            let isSplit = config.splitOutput(config.outputs[0].id, into: split, size: (1920, 1080))
+            #expect(isSplit)
+            let parts = Set(config.outputs[0].regions.map(\.id))
+            #expect(parts.count == split.count)
+            for point in try points(whole, step: 17) {
+                let before = whole.blendWeights(at: point), after = config.blendWeights(at: point)
+                let own = after.filter { parts.contains($0.key) }
+                // どの点も、割った領域の 1 つだけが受け持つ
+                #expect(own.count == (before[.init("r0")] == nil ? 0 : 1), "\(point)")
+                #expect(abs((own.first?.value ?? 0) - (before[.init("r0")] ?? 0)) < 1e-9, "\(point)")
+                for id in ["r1", "r2", "r3"].map(MappingConfig.RegionID.init) {
+                    #expect(abs((after[id] ?? 0) - (before[id] ?? 0)) < 1e-9, "\(point)")
+                }
+            }
+        }
+    }
+
+    @Test("つなぎ目は、辺をそっくり分け合い、どちらもブレンドする台の間だけ、縁に数えない")
+    func only_full_seams_are_joined() {
+        /// 右の領域を変えたときの、つなぎ目の際の左の重み。
+        func seam(_ change: (inout MappingConfig.Region) -> Void = { _ in }) -> Double {
+            var config = config([
+                .init(name: "左", placement: Rect(x: 0, y: 0, width: 960, height: 1080)),
+                .init(name: "右", placement: Rect(x: 960, y: 0, width: 960, height: 1080)),
+                .init(name: "下", placement: Rect(x: 0, y: 900, width: 1920, height: 1080)),
+            ])
+            config.updateRegion(.init("r1"), change)
+            return weight(config, 0, 959.99, 950)
+        }
+        let joined = seam(), unblended = seam { $0.blend = false }
+        let shifted = seam { $0.placement.y = 100 }, apart = seam { $0.placement.x = 962 }
+        // 台形補正ではみ出した台は、つなぎ目の際を照らすとは限らない
+        let clipped = seam { $0.keystone = Self.quad([(-0.1, 0), (1, 0), (1, 1), (0, 1)]) }
+        #expect(joined > 0.5)
+        #expect([unblended, shifted, apart, clipped].allSatisfy { $0 < 1e-6 })
     }
 
     @Test("切ったことは書いて読み戻せ、書かれていない設定では入になる")
