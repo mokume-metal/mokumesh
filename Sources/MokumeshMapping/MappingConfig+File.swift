@@ -35,9 +35,19 @@ extension MappingConfig {
     /// `folder` から見た、絶対の場所 `path` の相対の場所。根まで戻らないと届かないなら、絶対のまま返す。
     static func relativePath(to path: String, from folder: String) -> String {
         guard path.hasPrefix("/") else { return path }
-        let target = path.split(separator: "/"), base = folder.split(separator: "/")
+        let target = components(path), base = components(folder)
         let shared = zip(target, base).prefix { $0 == $1 }.count
         guard shared > 0 else { return path }
-        return (Array(repeating: "..", count: base.count - shared) + target[shared...]).joined(separator: "/")
+        return (Array(repeating: "..", count: base.count - shared) + target.dropFirst(shared)).joined(separator: "/")
+    }
+
+    /// 絶対の場所を、根からのフォルダの名前に分ける。
+    ///
+    /// macOS の `/tmp`・`/var`・`/etc` は `/private` の下を指す。`standardizedFileURL` が `/private` を外すのは
+    /// ファイルがあるときだけなので、まだ無い保存先とあるモデルを比べられるように、ここで必ず外す。
+    private static func components(_ path: String) -> ArraySlice<Substring> {
+        let all = path.split(separator: "/")
+        guard all.count > 1, all[0] == "private", ["tmp", "var", "etc"].contains(all[1]) else { return all[...] }
+        return all[1...]
     }
 }

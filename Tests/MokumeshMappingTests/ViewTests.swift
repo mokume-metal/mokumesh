@@ -274,6 +274,14 @@ struct ViewTests {
         try loaded.save(to: second)
         #expect(try written(second) == "../shows/a/models/box.obj")
         #expect(try MappingConfig.load(from: second) == loaded)
+
+        // macOS では、同じフォルダを /private を付けても指せる
+        let aliased = URL(fileURLWithPath: "/private" + other.path)
+        if FileManager.default.fileExists(atPath: aliased.path) {
+            let third = aliased.appendingPathComponent("new.json")
+            try loaded.save(to: third)
+            #expect(try written(third) == "../shows/a/models/box.obj")
+        }
     }
 
     @Test(
@@ -281,7 +289,8 @@ struct ViewTests {
         arguments: [
             ("/a/b/box.obj", "/a/b", "box.obj"), ("/a/box.obj", "/a/b/c", "../../box.obj"),
             ("/a/bc/box.obj", "/a/b", "../bc/box.obj"), ("/Volumes/x/box.obj", "/Users/y", "/Volumes/x/box.obj"),
-            ("box.obj", "/a", "box.obj"),
+            ("box.obj", "/a", "box.obj"), ("/tmp/a/box.obj", "/private/tmp/b", "../a/box.obj"),
+            ("/private/var/a/box.obj", "/var/a", "box.obj"), ("/private/a/box.obj", "/a", "/private/a/box.obj"),
         ])
     func relative_path(path: String, folder: String, expected: String) {
         #expect(MappingConfig.relativePath(to: path, from: folder) == expected)
