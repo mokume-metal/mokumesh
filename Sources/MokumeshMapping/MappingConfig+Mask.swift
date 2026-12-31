@@ -61,7 +61,7 @@ extension MappingConfig.Mask {
 extension MappingConfig {
     /// 領域にマスクを描くための行列。
     public struct MaskMapping: Equatable, Sendable {
-        /// 領域の中の位置 → 台形補正を外した、受け持つ範囲の中の位置 (0〜1)。外なら描かない。
+        /// 領域の中の位置 → 台形補正と反転を外した、受け持つ範囲の中の位置 (0〜1)。外なら描かない。
         public var regionToPlacement: simd_double3x3
         /// 領域の中の位置 → ステージの画素。
         public var regionToStage: simd_double3x3
@@ -83,10 +83,10 @@ extension MappingConfig {
 
     /// 領域にマスクを描くための行列。台形補正が四角形を成さなければ `nil`。
     public static func mapping(mask: Mask, region: Region) -> MaskMapping? {
-        guard let keystone = Homography(corners: region.keystone), let regionToStage = region.regionToStage else {
+        guard let regionToPlacement = region.regionToPlacement, let regionToStage = region.regionToStage else {
             return nil
         }
-        return MaskMapping(regionToPlacement: keystone.inverse, regionToStage: regionToStage)
+        return MaskMapping(regionToPlacement: regionToPlacement, regionToStage: regionToStage)
     }
 
     /// 領域の中の位置 (0〜1) に見える層。`nil` は黒 (何も無いか、マスクが覆っている)。

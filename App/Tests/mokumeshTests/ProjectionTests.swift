@@ -105,9 +105,11 @@ struct ProjectionTests {
 
     private static func region(
         rect: MappingConfig.Rect = .unit, placement: MappingConfig.Rect = Self.placement,
-        keystone: [Point] = MappingConfig.Quad.unit
+        keystone: [Point] = MappingConfig.Quad.unit, flip: MappingConfig.Flip = .init()
     ) -> MappingConfig.Region {
-        .init(id: .init("region-\(rect.x)"), name: "region", rect: rect, placement: placement, keystone: keystone)
+        .init(
+            id: .init("region-\(rect.x)"), name: "region", rect: rect, placement: placement, keystone: keystone,
+            flip: flip)
     }
 
     // MARK: - 設定ごとの絵
@@ -150,6 +152,32 @@ struct ProjectionTests {
             .init(id: .init("mask"), name: "mask", inverted: inverted, points: Self.arrow))
         try check(
             regions: [Self.region(keystone: Self.keystone)], layers: [Self.wall, mask, Self.box], shown: [0, 1, 2])
+    }
+
+    private static let flips = [
+        MappingConfig.Flip(horizontal: true), .init(vertical: true), .init(horizontal: true, vertical: true),
+    ]
+
+    @Test("反転は、台形補正の 4 隅を動かさずに、面とマスクを枠の中で返す", arguments: flips)
+    func flip_mirrors_inside_the_keystone(flip: MappingConfig.Flip) throws {
+        let part = MappingConfig.Rect(x: 240, y: 90, width: 1200, height: 900)
+        let mask = MappingConfig.Layer.mask(.init(id: .init("mask"), name: "mask", points: Self.arrow))
+        try check(
+            regions: [Self.region(placement: part, keystone: Self.keystone, flip: flip)],
+            layers: [Self.wall, mask, Self.box], shown: [0, 1, 2])
+    }
+
+    @Test("反転した台とそのままの台が重なっても、重みはステージの同じ点で決まる", arguments: flips)
+    func flipped_projectors_are_blended(flip: MappingConfig.Flip) throws {
+        let regions = [
+            Self.region(
+                rect: .init(x: 0, y: 0, width: 0.5, height: 1), placement: .init(x: 0, y: 0, width: 1060, height: 1080),
+                keystone: Self.keystone, flip: flip),
+            Self.region(
+                rect: .init(x: 0.5, y: 0, width: 0.5, height: 1),
+                placement: .init(x: 860, y: 0, width: 1060, height: 1080)),
+        ]
+        try check(regions: regions, layers: [Self.wall, Self.box], shown: [0, 1], blended: true)
     }
 
     @Test("1 つの出力を割った領域は、それぞれの受け持つ範囲と台形補正で映り、重なりはブレンドできる", arguments: [false, true])
@@ -258,6 +286,16 @@ struct ProjectionTests {
         try check(
             regions: [region], layers: [Self.model("cube")], shown: [0], projectors: projectors,
             solids: ["cube": Self.cube])
+    }
+
+    @Test("反転しても、較正したモデルは合わせた位置に映り、後ろの面だけが返る", arguments: flips)
+    func flip_leaves_the_model_in_place(flip: MappingConfig.Flip) throws {
+        let calibrated = Self.calibrated(Self.projectors[0], keystone: Self.keystone)
+        var region = calibrated.region
+        region.flip = flip
+        try check(
+            regions: [region], layers: [Self.wall, Self.model("cube", stream: "other")], shown: [0, 1],
+            projectors: calibrated.projectors, solids: ["cube": Self.cube])
     }
 
     @Test("2 台がそれぞれの視点で同じ箱を照らすと、どちらの像でも頂点が正しい位置に載る")

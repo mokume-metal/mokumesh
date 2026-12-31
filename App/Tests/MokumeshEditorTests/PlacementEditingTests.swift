@@ -132,6 +132,20 @@ struct PlacementIntentTests {
         #expect(session.document.config.region(id)?.keystone[0] == Point(x: 0, y: 0))
     }
 
+    @Test("反転した領域では、隅は映った幕の上の並びで見え、ドラッグした向きへ絵の縁が動く")
+    func keystone_drag_when_flipped() throws {
+        let (session, _) = session([(0, 0)])
+        let id = MappingConfig.RegionID("r0")
+        session.setFlip(.init(horizontal: true), for: id)
+        let region = try #require(session.document.config.region(id))
+        // 領域の右上の隅が、絵の左上になる
+        #expect(PlacementEditing.keystoneOnStage(region)[1] == Point(x: 0, y: 0))
+        session.dragKeystoneCorner(id, corner: 1, from: region.keystone, by: Point(x: 480, y: 270))
+        let dragged = try #require(session.document.config.region(id))
+        #expect(dragged.keystone[1] == Point(x: 0.75, y: 0.25))
+        #expect(PlacementEditing.keystoneOnStage(dragged)[1] == Point(x: 480, y: 270))
+    }
+
     @Test("模様を出すと、その出力の層は模様の面だけになり、やめると元に戻る")
     func test_pattern_replaces_layers() throws {
         let (session, _) = session([(0, 0), (1920, 0)])
@@ -176,6 +190,38 @@ struct PlacementIntentTests {
         #expect(session.document.config.outputs.flatMap(\.regions).map(\.blend) == [true, false])
         undo.undo()
         #expect(session.document.config.outputs.flatMap(\.regions).map(\.blend) == [true, true])
+    }
+
+    @Test("反転しても台形補正と視点は変わらず、取り消し 1 回で戻る")
+    func flip_keeps_calibration() throws {
+        let (session, undo) = session([(0, 0)])
+        let id = MappingConfig.RegionID("r0")
+        session.document.perform("較正") {
+            $0.updateRegion(id) {
+                $0.keystone[0] = Point(x: 0.1, y: 0.2)
+                $0.view = .init(points: [.init(model: Point3(x: 0, y: 0, z: 0), image: Point(x: 0.3, y: 0.4))])
+            }
+        }
+        let before = try #require(session.document.config.region(id))
+        session.setFlip(.init(horizontal: true, vertical: true), for: id)
+        var expected = before
+        expected.flip = .init(horizontal: true, vertical: true)
+        #expect(session.document.config.region(id) == expected)
+        #expect(undo.undoActionName == "反転を変える")
+        undo.undo()
+        #expect(session.document.config.region(id) == before)
+    }
+
+    @Test("出力ごとに遅延を決められ、選べない数は採らず、取り消し 1 回で戻る")
+    func delay_is_set_per_output() {
+        let (session, undo) = session([(0, 0), (1920, 0)])
+        session.setDelay(2, for: .init("o1"))
+        session.setDelay(9, for: .init("o1"))
+        session.setDelay(-1, for: .init("o0"))
+        #expect(session.document.config.outputs.map(\.delay) == [0, 2])
+        undo.undo()
+        #expect(session.document.config.outputs.map(\.delay) == [0, 0])
+        #expect(!undo.canUndo)
     }
 
     @Test("使用中の表示装置を割り当てると、2 つの出力で入れ替わる")

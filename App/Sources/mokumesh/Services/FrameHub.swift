@@ -69,10 +69,10 @@ final class FrameHub {
                 }
             }
             self.intake = intake
-            loop = OutputLoop { intake.pull() }
+            loop = OutputLoop(makeCopier: { renderer.makeFrameCopies().copy }, pull: { intake.pull() })
         } else {
             intake = nil
-            loop = OutputLoop { [:] }
+            loop = OutputLoop(makeCopier: { return { _ in [:] } }, pull: { [:] })
         }
         sizeRelay.hub = self
     }

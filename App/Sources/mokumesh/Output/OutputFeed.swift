@@ -40,7 +40,8 @@ final class OutputFeed {
             let content = session.content(for: output)
             scenes[output.id] = OutputScene(
                 regions: output.regions, layers: content.layers, patterns: hub.patternFrames(for: content.patterns),
-                models: hub.models.models, blending: content.isBlended ? hub.blending : nil)
+                models: hub.models.models, blending: content.isBlended ? hub.blending : nil,
+                delay: output.delay)
         }
         hub.wanted = session.wantedStreams
         hub.loop.setScenes(scenes)

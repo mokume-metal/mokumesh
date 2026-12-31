@@ -16,14 +16,19 @@ struct OutputScene: Sendable {
     var models: [String: RenderModel] = [:]
     /// ほかの台と重なる所の重み。無ければ、そのままの明るさで映す。
     var blending: Blending?
+    /// 映像を遅らせるフレームの数。1 フレームは、出力の載っている表示装置の更新 1 回。
+    var delay = 0
+
+    /// 層が使う、届いた映像の名前。
+    var streams: Set<String> { Set(layers.compactMap { $0.surface?.stream }).subtracting(patterns.keys) }
 }
 
 /// 1 回の更新のうち、出力 1 つに渡す分。
 struct OutputUpdate: Sendable {
-    /// 更新の番号。同じ番号なら、どの出力でも `frames` は同じ組である。
+    /// 更新の番号。同じ番号なら、遅らせていない出力の `frames` はどれも同じ組である。
     let number: Int
     let scene: OutputScene
-    /// 映像の名前ごとの、この更新で映す 1 枚。
+    /// 映像の名前ごとの、この更新で映す 1 枚。遅らせる出力では、その分だけ前の更新で映していたもの。
     let frames: [String: SourceFrame]
 }
 
@@ -114,7 +119,8 @@ final class OutputLane: @unchecked Sendable {
     }
 }
 
-/// 1 回の更新で映像を 1 度だけ取り込み、すべての出力へ同じ組を配る (ADR-0005 決定 4)。
+/// 1 回の更新で映像を 1 度だけ取り込み、すべての出力へ同じ組を配る (ADR-0005 決定 4)。遅らせる出力には、
+/// その分だけ前の更新の組を配る。
 ///
 /// 表示装置の更新の知らせ (`refreshed`) は 1 つの thread から呼ぶ。映すもの・出力・表示装置を変える
 /// 口は、どの thread から呼んでもよい。
@@ -132,10 +138,19 @@ final class OutputLoop: @unchecked Sendable {
     }
 
     private let pull: @Sendable () -> [String: SourceFrame]
+    private let makeCopier: @Sendable () -> FrameHistory.Copier
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
+    /// 遅らせる出力が使う映像の、これまでの絵。遅らせる出力が無い間は持たない。触るのは更新の知らせの thread だけ。
+    private var history: FrameHistory?
 
-    /// - Parameter pull: 映像ごとの、いま映す 1 枚を取り込む。更新ごとに 1 度だけ呼ぶ。
-    init(pull: @escaping @Sendable () -> [String: SourceFrame]) {
+    /// - Parameters:
+    ///   - makeCopier: 遅らせる出力のために、絵を写すものを作る。遅らせる出力が無くなれば手放す。
+    ///   - pull: 映像ごとの、いま映す 1 枚を取り込む。更新ごとに 1 度だけ呼ぶ。
+    init(
+        makeCopier: @escaping @Sendable () -> FrameHistory.Copier,
+        pull: @escaping @Sendable () -> [String: SourceFrame]
+    ) {
+        self.makeCopier = makeCopier
         self.pull = pull
     }
 
@@ -164,19 +179,52 @@ final class OutputLoop: @unchecked Sendable {
 
     /// 表示装置が更新した。
     func refreshed(_ screen: UInt32, at time: Double) {
-        guard let (number, screens) = state.withLockUnchecked({ $0.pacing.refreshed(screen, at: time) })
+        guard let (number, screens, intervals) = state.withLockUnchecked({ $0.pacing.refreshed(screen, at: time) })
         else { return }
         let frames = pull()
-        let (updates, _) = state.withLockUnchecked { state -> ([(OutputLane, OutputUpdate)], [String: SourceFrame]) in
+        let (due, delayed, _) = state.withLockUnchecked { state -> ([Due], Delayed, [String: SourceFrame]) in
             // 前の組は錠の外で手放す
             let previous = state.frames
             state.frames = frames
-            let updates = state.outputs.compactMap { id, output -> (OutputLane, OutputUpdate)? in
-                guard screens.contains(output.screen), let scene = state.scenes[id] else { return nil }
-                return (output.lane, OutputUpdate(number: number, scene: scene, frames: frames))
+            var due: [Due] = []
+            var delayed = Delayed()
+            for (id, output) in state.outputs {
+                guard let scene = state.scenes[id] else { continue }
+                let lag = scene.delay * (intervals[output.screen] ?? 1)
+                if lag > 0 {
+                    delayed.streams.formUnion(scene.streams)
+                    delayed.lag = max(delayed.lag, lag)
+                }
+                if screens.contains(output.screen) { due.append(Due(lane: output.lane, scene: scene, lag: lag)) }
             }
-            return (updates, previous)
+            return (due, delayed, previous)
         }
-        for (lane, update) in updates { lane.submit(update) }
+        for output in due {
+            var shown = frames
+            if output.lag > 0, let history { shown = history.frames(at: number - output.lag, latest: frames) }
+            output.lane.submit(OutputUpdate(number: number, scene: output.scene, frames: shown))
+        }
+
+        // 写すのは配った後にする。どの出力も、この更新の写しは使わない
+        guard delayed.lag > 0 else {
+            history = nil
+            return
+        }
+        if history == nil { history = FrameHistory(copier: makeCopier()) }
+        history?.record(frames, of: delayed.streams, at: number, lag: delayed.lag)
+    }
+
+    /// この更新で描く出力。
+    private struct Due {
+        let lane: OutputLane
+        let scene: OutputScene
+        /// 何回前の更新の映像を映すか。
+        let lag: Int
+    }
+
+    /// 遅らせる出力の全部が使う映像と、いちばん長い遅れ (更新の回数)。
+    private struct Delayed {
+        var streams: Set<String> = []
+        var lag = 0
     }
 }

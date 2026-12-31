@@ -11,11 +11,13 @@ import os
 
 @testable import mokumesh
 
-/// 取り込むたびに新しい 1 枚を返す映像。1 から数えた、取り込んだ回数を絵の番号とする。
+/// 取り込むたびに新しい 1 枚を返す映像。1 から数えた、取り込んだ回数を絵の番号とする。写しの番号は、元の絵と同じ。
 private final class CountingSource: @unchecked Sendable {
     private let lock = NSLock()
     private let texture: any MTLTexture
     private var pulled: [SourceFrame] = []
+    private var copied: [(copy: SourceFrame, number: Int)] = []
+    private var isSending = true
 
     init() throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
@@ -25,15 +27,37 @@ private final class CountingSource: @unchecked Sendable {
     }
 
     var count: Int { lock.withLock { pulled.count } }
+    var copyCount: Int { lock.withLock { copied.count } }
 
     func pull() -> [String: SourceFrame] {
         let frame = SourceFrame(generated: texture)
-        lock.withLock { pulled.append(frame) }
-        return ["main": frame]
+        return lock.withLock {
+            pulled.append(frame)
+            return isSending ? ["main": frame] : [:]
+        }
+    }
+
+    /// 映像が届かなくなる。取り込んだ回数は数え続ける。
+    func stopSending() { lock.withLock { isSending = false } }
+
+    /// 本物の `FrameCopies` の代わり。絵は写さず、番号だけを引き継ぐ。
+    func copy(_ frames: [String: SourceFrame]) -> [String: SourceFrame] {
+        frames.mapValues { original in
+            let number = number(of: original) ?? 0
+            let copy = SourceFrame(generated: texture)
+            lock.withLock { copied.append((copy, number)) }
+            return copy
+        }
+    }
+
+    func makeLoop() -> OutputLoop {
+        OutputLoop(makeCopier: { return { self.copy($0) } }, pull: { self.pull() })
     }
 
     func number(of frame: SourceFrame?) -> Int? {
-        lock.withLock { pulled.firstIndex { $0 === frame }.map { $0 + 1 } }
+        lock.withLock {
+            pulled.firstIndex { $0 === frame }.map { $0 + 1 } ?? copied.first { $0.copy === frame }?.number
+        }
     }
 }
 
@@ -89,7 +113,7 @@ struct OutputLoopTests {
     @Test("1 回の更新で 1 度だけ取り込み、すべての出力が同じ番号の絵を描く", arguments: [1, 2, 4, 9])
     func outputs_draw_the_same_frame(count: Int) throws {
         let source = try CountingSource()
-        let loop = OutputLoop { source.pull() }
+        let loop = source.makeLoop()
         let recorders = (0..<count).map { _ in Recorder(source) }
         // 表示装置は出力ごとに別で、更新する瞬間も違う
         loop.setScreens(Dictionary(uniqueKeysWithValues: (0..<count).map { (UInt32($0), 60) }))
@@ -112,7 +136,7 @@ struct OutputLoopTests {
     @Test("描く先が空かない出力があっても、残りの出力は描き続け、空いたら最新の絵だけを描く")
     func a_blocked_output_does_not_stop_the_others() throws {
         let source = try CountingSource()
-        let loop = OutputLoop { source.pull() }
+        let loop = source.makeLoop()
         let blocked = Recorder(source), running = Recorder(source)
         let gate = DispatchSemaphore(value: 0)
         let lane = OutputLane(label: "blocked") {
@@ -142,7 +166,7 @@ struct OutputLoopTests {
     @Test("描かせない出力と、外した出力には配らない")
     func inactive_outputs_are_skipped() throws {
         let source = try CountingSource()
-        let loop = OutputLoop { source.pull() }
+        let loop = source.makeLoop()
         let hidden = Recorder(source), detached = Recorder(source), shown = Recorder(source)
         let hiddenLane = hidden.lane("hidden"), detachedLane = detached.lane("detached")
         hiddenLane.setActive(false)
@@ -161,6 +185,129 @@ struct OutputLoopTests {
         try #require(hidden.waits(for: 1))
         #expect(hidden.drawn == [2])
         #expect(detached.drawn.isEmpty)
+    }
+
+    private static func delayed(_ delay: Int) -> OutputScene {
+        let surface = MappingConfig.Surface(name: "面", stream: "main", covering: .init(x: 0, y: 0, width: 1, height: 1))
+        return OutputScene(regions: [], layers: [.surface(surface)], delay: delay)
+    }
+
+    @Test("遅らせた出力は、決めたフレームの数だけ前の番号の絵を描く。遅らせない出力は最新の番号のまま")
+    func delayed_outputs_draw_older_frames() throws {
+        let source = try CountingSource()
+        let loop = source.makeLoop()
+        let delays = [0, 1, 2, 8]
+        let recorders = delays.map { _ in Recorder(source) }
+        loop.setScreens([1: 60])
+        loop.setScenes(Dictionary(uniqueKeysWithValues: delays.map { (Self.id($0), Self.delayed($0)) }))
+        for (delay, recorder) in zip(delays, recorders) {
+            loop.attach(recorder.lane("delay-\(delay)"), to: Self.id(delay), on: 1)
+        }
+        let updates = 40
+        for update in 1...updates {
+            loop.refreshed(1, at: Double(update) / 60)
+            for recorder in recorders { try #require(recorder.waits(for: update)) }
+        }
+        for (delay, recorder) in zip(delays, recorders) {
+            // 初めは、遡れるいちばん古い絵を映して待つ
+            let expected: [Int] = (1...updates).map { max($0 - delay, 1) }
+            #expect(recorder.drawn == expected, "遅延 \(delay)")
+        }
+    }
+
+    @Test("遅延の 1 フレームは、出力の載っている表示装置の更新 1 回になる")
+    func a_frame_is_one_refresh_of_the_display() throws {
+        let source = try CountingSource()
+        let loop = source.makeLoop()
+        let fast = Recorder(source), slow = Recorder(source), slowDelayed = Recorder(source)
+        loop.setScreens([1: 120, 2: 60])
+        loop.setScenes([Self.id(1): Self.delayed(3), Self.id(2): Self.delayed(0), Self.id(3): Self.delayed(3)])
+        loop.attach(fast.lane("fast"), to: Self.id(1), on: 1)
+        loop.attach(slow.lane("slow"), to: Self.id(2), on: 2)
+        loop.attach(slowDelayed.lane("slow-delayed"), to: Self.id(3), on: 2)
+
+        let updates = 40
+        for update in 1...updates {
+            loop.refreshed(1, at: Double(update) / 120)
+            if update % 2 == 0 { loop.refreshed(2, at: Double(update) / 120 + 0.001) }
+            try #require(fast.waits(for: update))
+            for recorder in [slow, slowDelayed] { try #require(recorder.waits(for: update / 2)) }
+        }
+        let everyUpdate: [Int] = (1...updates).map { max($0 - 3, 1) }
+        #expect(fast.drawn == everyUpdate)
+        let even: [Int] = (1...updates / 2).map { $0 * 2 }
+        #expect(slow.drawn == even)
+        // 60 Hz の 3 フレームは、120 Hz に合わせた更新の 6 回分
+        let sixBefore: [Int] = even.map { max($0 - 6, 1) }
+        #expect(slowDelayed.drawn == sixBefore)
+    }
+
+    @Test("遅延を変えても絵は途切れず、遅らせる出力が無くなれば写すのをやめる")
+    func delay_changes_while_running() throws {
+        let source = try CountingSource()
+        let loop = source.makeLoop()
+        let recorder = Recorder(source)
+        loop.setScreens([1: 60])
+        loop.attach(recorder.lane("changing"), to: Self.id(1), on: 1)
+        var update = 0
+        func run(delay: Int) throws -> [Int] {
+            loop.setScenes([Self.id(1): Self.delayed(delay)])
+            for _ in 0..<6 {
+                update += 1
+                loop.refreshed(1, at: Double(update) / 60)
+                try #require(recorder.waits(for: update))
+            }
+            return Array(recorder.drawn.suffix(6))
+        }
+        #expect(try run(delay: 0) == [1, 2, 3, 4, 5, 6])
+        #expect(source.copyCount == 0)
+        #expect(try run(delay: 3) == [7, 7, 7, 7, 8, 9])
+        #expect(try run(delay: 1) == [12, 13, 14, 15, 16, 17])
+        // 遅延を増やすと、覚えている一番古い絵で止まって待つ
+        #expect(try run(delay: 4) == [18, 18, 18, 18, 19, 20])
+        let copies = source.copyCount
+        #expect(try run(delay: 0) == [25, 26, 27, 28, 29, 30])
+        #expect(source.copyCount == copies)
+    }
+
+    @Test("映像が届かなくなると、遅らせた出力からは、その分だけ遅れて消える")
+    func a_lost_stream_disappears_late() throws {
+        let source = try CountingSource()
+        let loop = source.makeLoop()
+        let current = Recorder(source), late = Recorder(source)
+        loop.setScreens([1: 60])
+        loop.setScenes([Self.id(1): Self.delayed(0), Self.id(2): Self.delayed(2)])
+        loop.attach(current.lane("current"), to: Self.id(1), on: 1)
+        loop.attach(late.lane("late"), to: Self.id(2), on: 1)
+        for update in 1...8 {
+            if update == 5 { source.stopSending() }
+            loop.refreshed(1, at: Double(update) / 60)
+            for recorder in [current, late] { try #require(recorder.waits(for: update)) }
+        }
+        #expect(current.drawn == [1, 2, 3, 4, 0, 0, 0, 0])
+        #expect(late.drawn == [1, 1, 1, 2, 3, 4, 0, 0])
+    }
+
+    @Test("遅らせる出力のために絵を写すのは、すべての出力へ配った後になる")
+    func copies_do_not_hold_up_the_outputs() throws {
+        let source = try CountingSource()
+        let current = Recorder(source)
+        // 写し始めたとき、遅らせない出力がその更新を描き終えられるか
+        let waited = OSAllocatedUnfairLock(initialState: [Bool]())
+        let loop = OutputLoop(
+            makeCopier: {
+                return { frames in
+                    let isDrawn = current.waits(for: source.count)
+                    waited.withLock { $0.append(isDrawn) }
+                    return source.copy(frames)
+                }
+            }, pull: { source.pull() })
+        loop.setScreens([1: 60])
+        loop.setScenes([Self.id(1): Self.delayed(0), Self.id(2): Self.delayed(2)])
+        loop.attach(current.lane("first"), to: Self.id(1), on: 1)
+        loop.attach(Recorder(source).lane("second"), to: Self.id(2), on: 1)
+        for update in 1...3 { loop.refreshed(1, at: Double(update) / 60) }
+        #expect(waited.withLock { $0 } == [true, true, true])
     }
 
     @MainActor
@@ -202,7 +349,7 @@ struct OutputLoopTests {
         _ = NSApplication.shared
         let source = try CountingSource()
         let recorder = Recorder(source)
-        let loop = OutputLoop { source.pull() }
+        let loop = source.makeLoop()
         let clock = DisplayClock { loop.refreshed($0, at: $1) }
         let screen = try #require(NSScreen.screens.first)
         loop.setScreens([1: Double(max(screen.maximumFramesPerSecond, 1))])

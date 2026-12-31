@@ -50,7 +50,7 @@ struct Blending: Sendable {
             // ほかに照らす台が無ければ、重みはどこでも 1
             let sharesSolids = solids.slices[region.id] != nil && solids.slices.count > 1
             guard ranges.count > 1 || (ranges.count == 1 && sharesSolids),
-                let keystone = Homography(corners: region.keystone)
+                let regionToPlacement = region.regionToPlacement
             else { continue }
             let placement = region.placement
             // ステージの原点から遠い範囲でも float で画素の細部を失わないよう、範囲の左上から測る
@@ -58,7 +58,7 @@ struct Blending: Sendable {
             stages[region.id] = Stage(
                 regionToLocal: Renderer.float(
                     MappingConfig.Rect(x: 0, y: 0, width: placement.width, height: placement.height).fromUnit
-                        * keystone.inverse),
+                        * regionToPlacement),
                 projectors: ranges.compactMap { range in
                     guard let toRegion = lookup[range.region]?.stageToRegion else { return nil }
                     var edges = range.edges.map { edge in

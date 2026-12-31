@@ -40,6 +40,8 @@ public struct SplitGrid: Hashable, Sendable {
 public struct SplitLoss: Equatable, Sendable {
     /// 台形補正を掛けた領域の名前。
     public var keystones: [String] = []
+    /// 反転した領域の名前。
+    public var flipped: [String] = []
     /// モデルに合わせた視点を持つ領域の名前。
     public var views: [String] = []
     /// ブレンドを切った領域の名前。
@@ -50,10 +52,11 @@ public struct SplitLoss: Equatable, Sendable {
     public var names: [String] = []
 
     public init(
-        keystones: [String] = [], views: [String] = [], unblended: [String] = [], arrangement: Bool = false,
-        names: [String] = []
+        keystones: [String] = [], flipped: [String] = [], views: [String] = [], unblended: [String] = [],
+        arrangement: Bool = false, names: [String] = []
     ) {
         self.keystones = keystones
+        self.flipped = flipped
         self.views = views
         self.unblended = unblended
         self.arrangement = arrangement
@@ -61,7 +64,7 @@ public struct SplitLoss: Equatable, Sendable {
     }
 
     public var isEmpty: Bool {
-        keystones.isEmpty && views.isEmpty && unblended.isEmpty && !arrangement && names.isEmpty
+        keystones.isEmpty && flipped.isEmpty && views.isEmpty && unblended.isEmpty && !arrangement && names.isEmpty
     }
 }
 
@@ -118,6 +121,7 @@ extension MappingConfig.Output {
     public var splitLoss: SplitLoss {
         SplitLoss(
             keystones: regions.filter { $0.keystone != MappingConfig.Quad.unit }.map(\.name),
+            flipped: regions.filter { $0.flip != MappingConfig.Flip() }.map(\.name),
             views: regions.filter { $0.view != nil }.map(\.name),
             unblended: regions.filter { !$0.blend }.map(\.name),
             arrangement: stageArea == nil,
@@ -137,9 +141,9 @@ extension MappingConfig.Output {
 extension MappingConfig {
     /// 出力を `grid` に等分し、領域を作り直す。1 つの領域が 1 台のプロジェクタになる。
     ///
-    /// 出力の全面が受け持っていたステージの範囲を、領域で分け合う。割る前に台形補正が無ければ、
-    /// 割っても映る絵は変わらない。領域を動かしてあって全面の範囲が決まらなければ、領域の左上に、
-    /// 出力の画素の大きさで並べ直す。台形補正や視点などは引き継がない (失うものは `Output.splitLoss`)。
+    /// 出力の全面が受け持っていたステージの範囲を、領域で分け合う。割る前に台形補正も反転も
+    /// 無ければ、割っても映る絵は変わらない。領域を動かしてあって全面の範囲が決まらなければ、領域の左上に、
+    /// 出力の画素の大きさで並べ直す。台形補正・反転・視点などは引き継がない (失うものは `Output.splitLoss`)。
     ///
     /// - Parameter size: 出力の画素の大きさ。
     /// - Returns: 割ったか。見つからない出力・割れない数なら何もせず `false`。

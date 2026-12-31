@@ -151,8 +151,30 @@ private struct OutputInspector: View {
                 }
             }
             SplitSection(context: context, output: output)
+            DelaySection(session: session, output: output)
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 出力の映像を遅らせる数。
+private struct DelaySection: View {
+    let session: EditorSession
+    let output: MappingConfig.Output
+
+    var body: some View {
+        Section {
+            Stepper(
+                value: Binding(get: { output.delay }, set: { session.setDelay($0, for: output.id) }),
+                in: MappingConfig.Output.delays
+            ) {
+                LabeledContent("遅らせる", value: "\(output.delay) フレーム")
+            }
+        } header: {
+            Text("遅延")
+        } footer: {
+            Text("遅れて映るプロジェクタに合わせて、この出力の映像を遅らせます。別窓と全画面に効き、ペインの絵は遅らせません。")
+        }
     }
 }
 
@@ -220,6 +242,7 @@ extension SplitLoss {
     var explanation: String {
         var lines: [String] = []
         if !keystones.isEmpty { lines.append("・台形補正: \(keystones.joined(separator: "、"))") }
+        if !flipped.isEmpty { lines.append("・反転: \(flipped.joined(separator: "、"))") }
         if !views.isEmpty { lines.append("・モデルに合わせた視点: \(views.joined(separator: "、"))") }
         if !unblended.isEmpty { lines.append("・ブレンドを切った設定: \(unblended.joined(separator: "、"))") }
         if arrangement { lines.append("・ステージの上の並べ方とのりしろ") }
@@ -262,8 +285,35 @@ private struct RegionInspector: View {
                 Button("台形補正を戻す") { session.resetKeystone(region.id) }
                     .disabled(region.keystone == MappingConfig.Quad.unit)
             }
+            FlipSection(session: session, region: region)
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 領域の絵の反転。
+private struct FlipSection: View {
+    let session: EditorSession
+    let region: MappingConfig.Region
+
+    var body: some View {
+        let flip = region.flip
+        Section {
+            Toggle(
+                "左右を反転する",
+                isOn: Binding(
+                    get: { flip.horizontal },
+                    set: { session.setFlip(.init(horizontal: $0, vertical: flip.vertical), for: region.id) }))
+            Toggle(
+                "上下を反転する",
+                isOn: Binding(
+                    get: { flip.vertical },
+                    set: { session.setFlip(.init(horizontal: flip.horizontal, vertical: $0), for: region.id) }))
+        } header: {
+            Text("反転")
+        } footer: {
+            Text("幕の裏から映すときは左右を、逆さに吊ったときは両方を反転します。台形補正の 4 隅はそのままです。実物に合わせたモデルは反転しません。")
+        }
     }
 }
 

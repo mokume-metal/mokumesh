@@ -37,6 +37,8 @@ final class SourceFrame: @unchecked Sendable {
     var drawnHostTime: UInt64?
     /// 専用の受け渡しの 1 枚。持っている間、面は送り手へ返らない。
     private let link: LinkFrame?
+    /// 写しの texture を返す先 (`FrameCopies`)。写しでなければ `nil`。
+    private weak var copies: FrameCopies?
 
     init(link: LinkFrame, texture: any MTLTexture) {
         origin = .link
@@ -63,6 +65,21 @@ final class SourceFrame: @unchecked Sendable {
         link = nil
     }
 
+    /// 別の 1 枚の写し。手放すと texture を `copies` へ返す。
+    init(copy texture: any MTLTexture, of original: SourceFrame, returningTo copies: FrameCopies) {
+        origin = original.origin
+        self.texture = texture
+        decodesInShader = original.decodesInShader
+        premultiplied = original.premultiplied
+        bottomRowFirst = original.bottomRowFirst
+        arrivedHostTime = original.arrivedHostTime
+        frame = original.frame
+        handedHostTime = original.handedHostTime
+        drawnHostTime = original.drawnHostTime
+        link = nil
+        self.copies = copies
+    }
+
     init(syphon texture: any MTLTexture, arrivedHostTime: UInt64) {
         origin = .syphon
         self.texture = texture
@@ -74,4 +91,6 @@ final class SourceFrame: @unchecked Sendable {
         handedHostTime = nil
         link = nil
     }
+
+    deinit { copies?.putBack(texture) }
 }
