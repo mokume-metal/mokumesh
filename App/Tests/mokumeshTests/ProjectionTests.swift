@@ -475,7 +475,8 @@ struct ProjectionTests {
         ) { try ProjectionExport.write(config, to: folder, size: nil) }
 
         // 直したファイルは、次に設定が変わったときに読み直す
-        let library = ModelLibrary(device: try #require(MTLCreateSystemDefaultDevice()))
+        let device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()
+        let library = ModelLibrary(device: try #require(device))
         library.update(config)
         #expect(library.problems.count == 1 && library.models.isEmpty)
         try Data(Self.cube.obj.utf8).write(to: file)
