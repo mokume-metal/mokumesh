@@ -191,22 +191,18 @@ struct StatusCapsule: View {
         if error != nil || !missing.isEmpty || !problems.isEmpty || message != nil {
             HStack(spacing: 12) {
                 if let error {
-                    Label(error, systemImage: "antenna.radiowaves.left.and.right.slash")
-                        .foregroundStyle(.red)
+                    notice(error, symbol: "antenna.radiowaves.left.and.right.slash", color: .red)
                 }
                 if !missing.isEmpty {
-                    Label(
+                    notice(
                         "見つからない表示装置: \(missing.joined(separator: ", "))",
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
-                    .foregroundStyle(.yellow)
+                        symbol: "exclamationmark.triangle.fill", color: .yellow)
                 }
                 if !problems.isEmpty {
-                    Label(problems.joined(separator: " / "), systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                    notice(problems.joined(separator: " / "), symbol: "exclamationmark.triangle.fill", color: .yellow)
                 }
                 if let message {
-                    Text(message).foregroundStyle(.secondary)
+                    Text(message)
                 }
             }
             .font(.callout)
@@ -215,6 +211,15 @@ struct StatusCapsule: View {
             .padding(.vertical, 7)
             .glassEffect(.regular, in: .capsule)
             .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
+
+    /// 不具合の知らせ。ガラスの上で文が沈まないよう、色は絵だけに付ける。
+    private func notice(_ text: String, symbol: String, color: Color) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(color)
         }
     }
 }
