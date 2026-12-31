@@ -81,6 +81,22 @@ private struct LayerInspector: View {
                 switch surface.shape {
                 case .quad(let corners):
                     Section("置く先 (ステージの画素)") { QuadRows(points: corners, digits: 1) }
+                case .triangle(let corners):
+                    Section {
+                        QuadRows(points: corners, digits: 1, names: ["上", "右下", "左下"])
+                    } header: {
+                        Text("三角形の 3 点 (ステージの画素)")
+                    } footer: {
+                        Text("切り取りの上の辺の真ん中と、下の 2 隅が載ります。")
+                    }
+                case .circle(let corners):
+                    Section {
+                        QuadRows(points: corners, digits: 1)
+                    } header: {
+                        Text("円に外接する 4 隅 (ステージの画素)")
+                    } footer: {
+                        Text("切り取りに内接する円が載ります。4 隅を台形にすると、斜めから見た楕円になります。")
+                    }
                 case .model(let path):
                     Section {
                         LabeledContent("ファイル", value: URL(fileURLWithPath: path).lastPathComponent).help(path)
@@ -472,11 +488,11 @@ private struct PointRows: View {
 private struct QuadRows: View {
     let points: [Point]
     let digits: Int
-    private static let names = ["左上", "右上", "右下", "左下"]
+    var names = ["左上", "右上", "右下", "左下"]
 
     var body: some View {
         ForEach(Array(points.enumerated()), id: \.offset) { index, point in
-            LabeledContent(Self.names.indices.contains(index) ? Self.names[index] : "\(index + 1)") {
+            LabeledContent(names.indices.contains(index) ? names[index] : "\(index + 1)") {
                 Text("\(point.x, format: .number.precision(.fractionLength(digits)))  \(point.y, format: .number.precision(.fractionLength(digits)))")
                     .monospacedDigit()
             }

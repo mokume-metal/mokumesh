@@ -81,15 +81,12 @@ public enum HitTest {
         Polygon.contains(polygon, point)
     }
 
-    /// ステージの点にある、一番上に見えている層。面は 4 隅の内側、マスクは多角形の内側で当てる
+    /// ステージの点にある、一番上に見えている層。面もマスクも、輪郭の内側で当てる
     /// (覆う側が外でも、掴む所は形の内側)。
     public static func topmostLayer(at point: Point, in config: MappingConfig) -> MappingConfig.LayerID? {
         for layer in config.layers.reversed() {
-            switch layer {
-            case .surface(let surface) where surface.visible && contains(surface.corners, point): return surface.id
-            case .mask(let mask) where mask.visible && contains(mask.points, point): return mask.id
-            default: continue
-            }
+            let visible = layer.surface?.visible ?? layer.mask?.visible ?? false
+            if visible, contains(layer.outline, point) { return layer.id }
         }
         return nil
     }
@@ -121,7 +118,7 @@ extension MappingConfig {
     /// どちらも無ければ 1920×1080。
     public var stageExtent: Rect {
         if let stageBounds { return stageBounds }
-        let points = layers.flatMap { $0.surface?.corners ?? $0.mask?.points ?? [] }
+        let points = layers.flatMap(\.points)
         guard let first = points.first else { return Rect(x: 0, y: 0, width: 1920, height: 1080) }
         var minX = first.x, minY = first.y, maxX = first.x, maxY = first.y
         for point in points {

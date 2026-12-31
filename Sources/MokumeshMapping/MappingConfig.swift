@@ -88,6 +88,22 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             if case .mask(let mask) = self { mask } else { nil }
         }
 
+        /// 形を決める点 (ステージの画素)。編集で掴んで動かす。ステージに無いモデルでは空。
+        public var points: [Point] {
+            switch self {
+            case .surface(let surface): surface.corners
+            case .mask(let mask): mask.points
+            }
+        }
+
+        /// ステージの上の輪郭 (ステージの画素)。ステージに無いモデルでは空。
+        public var outline: [Point] {
+            switch self {
+            case .surface(let surface): surface.shape.outline
+            case .mask(let mask): mask.points
+            }
+        }
+
         private enum CodingKeys: String, CodingKey { case kind }
         private enum Kind: String, Codable { case surface, mask }
 
@@ -116,16 +132,24 @@ public struct MappingConfig: Codable, Equatable, Sendable {
     public enum Shape: Codable, Equatable, Sendable {
         /// ステージの四角形。ステージの画素で、左上・右上・右下・左下の順。
         case quad([Point])
+        /// ステージの三角形。ステージの画素で、上・右下・左下の順。切り取りの上の辺の真ん中と、下の 2 隅が載る。
+        /// 3 点では遠近が決まらないので、三角形の中の絵は遠近の無い写し方になる。
+        case triangle([Point])
+        /// ステージの円。外接する 4 隅を、`quad` と同じに書く。切り取りに内接する円が、4 隅への射影変換で
+        /// 写る。4 隅が台形なら、斜めから見た楕円になる。
+        case circle([Point])
         /// 立体のモデル (`ModelMesh`) のファイル。領域の視点 (`Region.view`) で映り、ステージには置かない。
         case model(path: String)
 
         private enum CodingKeys: String, CodingKey { case kind, corners, path }
-        private enum Kind: String, Codable { case quad, model }
+        private enum Kind: String, Codable { case quad, triangle, circle, model }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             switch try container.decode(Kind.self, forKey: .kind) {
             case .quad: self = .quad(try container.decode([Point].self, forKey: .corners))
+            case .triangle: self = .triangle(try container.decode([Point].self, forKey: .corners))
+            case .circle: self = .circle(try container.decode([Point].self, forKey: .corners))
             case .model: self = .model(path: try container.decode(String.self, forKey: .path))
             }
         }
@@ -135,6 +159,12 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             switch self {
             case .quad(let corners):
                 try container.encode(Kind.quad, forKey: .kind)
+                try container.encode(corners, forKey: .corners)
+            case .triangle(let corners):
+                try container.encode(Kind.triangle, forKey: .kind)
+                try container.encode(corners, forKey: .corners)
+            case .circle(let corners):
+                try container.encode(Kind.circle, forKey: .kind)
                 try container.encode(corners, forKey: .corners)
             case .model(let path):
                 try container.encode(Kind.model, forKey: .kind)
@@ -156,10 +186,10 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         public var input: [Point]
         public var shape: Shape
 
-        /// 4 隅の面の、置く先の四角形 (`Shape.quad`)。ほかの形では空で、変えても効かない。
+        /// 置く先を決める隅 (`Shape.corners`)。
         public var corners: [Point] {
-            get { if case .quad(let corners) = shape { corners } else { [] } }
-            set { if case .quad = shape { shape = .quad(newValue) } }
+            get { shape.corners }
+            set { shape.corners = newValue }
         }
 
         /// モデルの面の、ファイルの場所 (`Shape.model`)。ほかの形なら `nil`。
@@ -202,7 +232,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             shape = try container.decode(Shape.self, forKey: .shape)
         }
 
-        /// 隅を 1 つ動かした面。四角形が裏返る・潰れる・凹むなら `nil`。
+        /// 隅を 1 つ動かした面。形が裏返る・潰れる・凹むなら `nil`。
         public func movingCorner(_ index: Int, to point: Point) -> Surface? {
             guard let moved = Quad.moving(corners, index, to: point) else { return nil }
             var surface = self
@@ -384,6 +414,8 @@ public struct MappingConfig: Codable, Equatable, Sendable {
     }
 
     /// 4 隅の扱い。並びは左上・右上・右下・左下。
+    ///
+    /// 隅を動かす `moving` は、三角形の 3 点も同じに扱う。
     public enum Quad {
         /// 歪めない 4 隅 (単位正方形)。
         public static let unit = [
@@ -397,7 +429,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             ]
         }
 
-        /// 隅を 1 つ動かした 4 隅。四角形が裏返る・潰れる・凹むなら `nil`。
+        /// 隅を 1 つ動かした 4 隅 (か 3 点)。形が裏返る・潰れる・凹むなら `nil`。
         public static func moving(_ corners: [Point], _ index: Int, to point: Point) -> [Point]? {
             guard corners.indices.contains(index) else { return nil }
             var moved = corners
@@ -419,10 +451,12 @@ public struct MappingConfig: Codable, Equatable, Sendable {
     public struct SurfaceMapping: Equatable, Sendable {
         /// 領域の中の位置 → 台形補正を外した、受け持つ範囲の中の位置 (0〜1)。外なら映さない。
         public var regionToPlacement: simd_double3x3
-        /// 領域の中の位置 → 面の中の位置 (0〜1)。外なら描かない。
+        /// 領域の中の位置 → 切り取りの中の位置 (0〜1)。
         public var regionToSurface: simd_double3x3
-        /// 面の中の位置 → 映像の中の位置 (0〜1)。
+        /// 切り取りの中の位置 → 映像の中の位置 (0〜1)。
         public var surfaceToInput: simd_double3x3
+        /// 切り取りの中の位置での、面の輪郭 (`Shape.cropOutline`)。外なら描かない。
+        public var outline: [Point]
 
         /// 領域の中の位置 (0〜1) を写した先の、映像の中の位置。面の外なら `nil`。
         public func inputPoint(atRegion point: Point) -> Point? {
@@ -433,22 +467,22 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             let inside: (Point) -> Bool = { (-1e-9...1 + 1e-9).contains($0.x) && (-1e-9...1 + 1e-9).contains($0.y) }
             guard inside(project(regionToPlacement, point)) else { return nil }
             let surface = project(regionToSurface, point)
-            guard inside(surface) else { return nil }
+            guard Polygon.convex(outline, contains: surface, tolerance: 1e-9) else { return nil }
             return project(surfaceToInput, surface)
         }
     }
 
-    /// 領域に面を描くための行列。4 隅のどれかが四角形を成さなければ `nil`。
+    /// 領域に面を描くための行列。4 隅のどれかが四角形を成さないか、置く先が形を成さなければ `nil`。モデルでも `nil`。
     public static func mapping(surface: Surface, region: Region) -> SurfaceMapping? {
         guard let keystone = Homography(corners: region.keystone),
-            let placed = Homography(corners: surface.corners),
+            let cropToStage = surface.shape.cropToStage,
             let input = Homography(corners: surface.input)
         else { return nil }
         let regionToPlacement = keystone.inverse
         return SurfaceMapping(
             regionToPlacement: regionToPlacement,
-            regionToSurface: placed.inverse * region.placement.fromUnit * regionToPlacement,
-            surfaceToInput: input.matrix)
+            regionToSurface: cropToStage.inverse * region.placement.fromUnit * regionToPlacement,
+            surfaceToInput: input.matrix, outline: surface.shape.cropOutline)
     }
 
     // MARK: - 読み書き
@@ -460,7 +494,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         case invalidCorners(region: String)
         /// 受け持つ範囲の幅か高さが 0 以下の領域がある。
         case invalidPlacement(region: String)
-        /// 切り取りか置く先の 4 隅が四角形を成さない面がある。
+        /// 切り取りの 4 隅か、置く先の隅が形を成さない面がある。
         case invalidSurface(name: String)
         /// モデルのファイルの場所が空の面がある。
         case invalidModelPath(name: String)
@@ -517,8 +551,8 @@ public struct MappingConfig: Codable, Equatable, Sendable {
                     throw LoadError.invalidSurface(name: surface.name)
                 }
                 switch surface.shape {
-                case .quad(let corners):
-                    guard Homography(corners: corners) != nil else {
+                case .quad, .triangle, .circle:
+                    guard surface.shape.cropToStage != nil else {
                         throw LoadError.invalidSurface(name: surface.name)
                     }
                 case .model(let path):

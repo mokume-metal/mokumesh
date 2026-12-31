@@ -152,6 +152,8 @@ struct HierarchyView: View {
         }
         if items.isEmpty {
             Button("面を足す") { session.addSurface() }
+            Button("三角形の面を足す") { session.addTriangle() }
+            Button("円の面を足す") { session.addCircle() }
             Button("マスクを足す") { session.addMask() }
         }
     }
@@ -159,7 +161,13 @@ struct HierarchyView: View {
     /// 層の記号。マスクは覆う側で変える (外側を覆う = 窓・内側を覆う = 塗り)。
     private static func symbol(_ layer: MappingConfig.Layer) -> String {
         switch layer {
-        case .surface(let surface): surface.modelPath == nil ? "square.on.square" : "cube"
+        case .surface(let surface):
+            switch surface.shape {
+            case .quad: "square.on.square"
+            case .triangle: "triangle"
+            case .circle: "circle"
+            case .model: "cube"
+            }
         case .mask(let mask): mask.inverted ? "square.dashed.inset.filled" : "square.dashed"
         }
     }

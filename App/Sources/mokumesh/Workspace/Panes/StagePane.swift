@@ -7,7 +7,8 @@ import SwiftUI
 
 /// ステージのペイン。プロジェクタ配置の外形を下地に、面とマスクを重ねた絵を描く。
 ///
-/// - 面: 選んだ面の 4 隅をドラッグで動かし、内側のドラッグで面ごと動かす。裏返る・凹む動きは採らない
+/// - 面: 選んだ面の隅 (三角形は 3 点、円は外接する 4 隅) をドラッグで動かし、内側のドラッグで面ごと動かす。
+///   裏返る・凹む動きは採らない
 /// - マスク: 選んだマスクの頂点をドラッグで動かし、辺のドラッグでそこに頂点を足して掴み、内側の
 ///   ドラッグで全体を動かす。頂点をクリックして ⌫ で消す (3 点は下回らない)
 ///
@@ -45,7 +46,10 @@ struct StagePane: View {
                     outline(layer, selected: selected.contains(layer.id), viewport)
                 }
                 if let editing {
-                    let points = editing.surface?.corners ?? editing.mask?.points ?? []
+                    let points = editing.points
+                    if case .circle = editing.surface?.shape {
+                        PaneDrawing.polygon(points, viewport).stroke(PaneDrawing.selected.opacity(0.6), lineWidth: 1)
+                    }
                     ForEach(points.indices, id: \.self) { index in
                         PaneDrawing.handle(
                             at: points[index], viewport,
@@ -81,7 +85,7 @@ struct StagePane: View {
     /// 層の輪郭と名前の札。マスクは破線で描く。
     @ViewBuilder
     private func outline(_ layer: MappingConfig.Layer, selected: Bool, _ viewport: Viewport) -> some View {
-        let points = layer.surface?.corners ?? layer.mask?.points ?? []
+        let points = layer.outline
         if let first = points.first {
             let color = selected ? PaneDrawing.selected : PaneDrawing.unselected
             let width: CGFloat = selected ? 2 : 1
@@ -101,8 +105,7 @@ struct StagePane: View {
         focused = true
         let config = session.document.config
         if let editing = Self.editing(config, session.selection.layers) {
-            let points = editing.surface?.corners ?? editing.mask?.points ?? []
-            if let index = viewport.nearest(points, to: viewPoint, within: PaneDrawing.handleRadius) {
+            if let index = viewport.nearest(editing.points, to: viewPoint, within: PaneDrawing.handleRadius) {
                 selectedPoint = (editing.id, index)
                 return
             }
@@ -128,8 +131,8 @@ struct StagePane: View {
                 switch Self.editing(config, session.selection.layers) {
                 case .surface(let surface):
                     if let handle = QuadHandle.hit(
-                        surface.corners, at: viewPoint, viewport: viewport, radius: PaneDrawing.handleRadius,
-                        edges: false)
+                        surface.corners, outline: surface.shape.outline, at: viewPoint, viewport: viewport,
+                        radius: PaneDrawing.handleRadius, edges: false)
                     {
                         target = (surface.id, surface.corners, false, handle)
                     }
@@ -153,8 +156,7 @@ struct StagePane: View {
                     let id = HitTest.topmostLayer(at: point, in: config), let layer = config.layer(id)
                 {
                     session.selection.select(.layer(id))
-                    let points = layer.surface?.corners ?? layer.mask?.points ?? []
-                    target = (id, points, layer.mask != nil, .inside)
+                    target = (id, layer.points, layer.mask != nil, .inside)
                 }
                 guard let target else { return false }
                 session.document.beginGesture(target.isMask ? "マスクを動かす" : "面を動かす")

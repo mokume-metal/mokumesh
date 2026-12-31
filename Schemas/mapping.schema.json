@@ -57,7 +57,12 @@
     },
     "shape": {
       "description": "The shape of a surface, told apart by kind.",
-      "oneOf": [{ "$ref": "#/$defs/quadShape" }, { "$ref": "#/$defs/modelShape" }]
+      "oneOf": [
+        { "$ref": "#/$defs/quadShape" },
+        { "$ref": "#/$defs/triangleShape" },
+        { "$ref": "#/$defs/circleShape" },
+        { "$ref": "#/$defs/modelShape" }
+      ]
     },
     "quadShape": {
       "type": "object",
@@ -69,6 +74,35 @@
         "corners": {
           "$ref": "#/$defs/quad",
           "description": "Where the cut-out lands on the stage, in stage pixels."
+        }
+      }
+    },
+    "triangleShape": {
+      "type": "object",
+      "required": ["kind", "corners"],
+      "additionalProperties": false,
+      "description": "A triangle on the stage. It shows the triangle inscribed in the cut-out: the middle of the cut-out's top edge and its two bottom corners. Three points fix no perspective, so the picture is mapped affinely.",
+      "properties": {
+        "kind": { "const": "triangle" },
+        "corners": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Where the top, bottom-right and bottom-left points land on the stage, in stage pixels. They must run clockwise and not lie on one line.",
+          "items": { "$ref": "#/$defs/point" }
+        }
+      }
+    },
+    "circleShape": {
+      "type": "object",
+      "required": ["kind", "corners"],
+      "additionalProperties": false,
+      "description": "A circle on the stage. It shows the circle inscribed in the cut-out, placed like a quadrilateral by the four corners around it. Corners that form a trapezoid give an ellipse, a circle seen at an angle.",
+      "properties": {
+        "kind": { "const": "circle" },
+        "corners": {
+          "$ref": "#/$defs/quad",
+          "description": "Where the corners of the square around the circle land on the stage, in stage pixels."
         }
       }
     },

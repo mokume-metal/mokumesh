@@ -11,46 +11,88 @@ import MokumeshMapping
 extension EditorSession {
     // MARK: - 面
 
-    /// 面を 1 枚足す。選んでいる層の真上 (無ければ一番上) に、ステージの外形を覆う形で置き、選ぶ。
+    /// 面を 1 枚足す。ステージの外形を覆う形で置く。
     @discardableResult
     public func addSurface() -> MappingConfig.LayerID? {
         let config = document.config
-        let surface = MappingConfig.Surface(
-            name: config.unusedLayerName("面"), stream: inputStream ?? "main", covering: config.stageExtent)
-        let index = HierarchyOrder.insertionIndex(in: config, above: selection.layers)
-        guard document.perform("面を足す", { $0.insertLayer(.surface(surface), at: index) }) else { return nil }
-        selection.select(.layer(surface.id))
-        return surface.id
+        return add(
+            .surface(
+                .init(name: config.unusedLayerName("面"), stream: inputStream ?? "main", covering: config.stageExtent)),
+            "面を足す")
     }
 
-    /// マスクを 1 つ足す。選んでいる層の真上 (無ければ一番上) に、ステージの外形の中央を半分の大きさで
-    /// 残す矩形として置き、選ぶ。
+    /// 三角形の面を 1 枚足す。ステージの外形の中央に、半分の大きさで置く。
+    @discardableResult
+    public func addTriangle() -> MappingConfig.LayerID? {
+        let config = document.config
+        let frame = Self.centered(in: config.stageExtent)
+        let corners = [
+            Point(x: frame.x + frame.width / 2, y: frame.y), Point(x: frame.maxX, y: frame.maxY),
+            Point(x: frame.x, y: frame.maxY),
+        ]
+        return add(
+            .surface(
+                .init(name: config.unusedLayerName("三角形"), stream: inputStream ?? "main", shape: .triangle(corners))),
+            "三角形の面を足す")
+    }
+
+    /// 円の面を 1 枚足す。ステージの外形の中央に、短い方の辺の半分を直径にして置く。映像は、潰れないように
+    /// 中央の正方形を切り取る (大きさの分からない映像では、切り取らない)。
+    @discardableResult
+    public func addCircle() -> MappingConfig.LayerID? {
+        let config = document.config
+        let stream = inputStream ?? "main"
+        let extent = config.stageExtent
+        let side = min(extent.width, extent.height)
+        let square = MappingConfig.Rect(
+            x: extent.x + (extent.width - side) / 2, y: extent.y + (extent.height - side) / 2, width: side, height: side)
+        var input = MappingConfig.Rect.unit
+        if let size = streamSizes[stream], size.width > 0, size.height > 0 {
+            let side = min(size.width, size.height)
+            let width = side / size.width, height = side / size.height
+            input = .init(x: (1 - width) / 2, y: (1 - height) / 2, width: width, height: height)
+        }
+        return add(
+            .surface(
+                .init(
+                    name: config.unusedLayerName("円"), stream: stream, input: MappingConfig.Quad.corners(of: input),
+                    shape: .circle(MappingConfig.Quad.corners(of: Self.centered(in: square))))),
+            "円の面を足す")
+    }
+
+    /// マスクを 1 つ足す。ステージの外形の中央を、半分の大きさで残す矩形として置く。
     @discardableResult
     public func addMask() -> MappingConfig.LayerID? {
         let config = document.config
-        let extent = config.stageExtent
-        let window = MappingConfig.Rect(
-            x: extent.x + extent.width / 4, y: extent.y + extent.height / 4, width: extent.width / 2,
-            height: extent.height / 2)
-        let mask = MappingConfig.Mask(
-            name: config.unusedLayerName("マスク"), points: MappingConfig.Quad.corners(of: window))
-        let index = HierarchyOrder.insertionIndex(in: config, above: selection.layers)
-        guard document.perform("マスクを足す", { $0.insertLayer(.mask(mask), at: index) }) else { return nil }
-        selection.select(.layer(mask.id))
-        return mask.id
+        let window = Self.centered(in: config.stageExtent)
+        return add(
+            .mask(.init(name: config.unusedLayerName("マスク"), points: MappingConfig.Quad.corners(of: window))),
+            "マスクを足す")
     }
 
-    /// 立体のモデル (OBJ) を面として足し、選ぶ。置く場所は選んでいる層の真上 (無ければ一番上)。
+    /// 立体のモデル (OBJ) を面として足す。
     @discardableResult
     public func addModel(at url: URL) -> MappingConfig.LayerID? {
-        let config = document.config
-        let surface = MappingConfig.Surface(
-            name: url.deletingPathExtension().lastPathComponent, stream: inputStream ?? "main",
-            shape: .model(path: url.path))
-        let index = HierarchyOrder.insertionIndex(in: config, above: selection.layers)
-        guard document.perform("モデルを足す", { $0.insertLayer(.surface(surface), at: index) }) else { return nil }
-        selection.select(.layer(surface.id))
-        return surface.id
+        add(
+            .surface(
+                .init(
+                    name: url.deletingPathExtension().lastPathComponent, stream: inputStream ?? "main",
+                    shape: .model(path: url.path))),
+            "モデルを足す")
+    }
+
+    /// 層を、選んでいる層の真上 (無ければ一番上) に足して選ぶ。
+    private func add(_ layer: MappingConfig.Layer, _ actionName: String) -> MappingConfig.LayerID? {
+        let index = HierarchyOrder.insertionIndex(in: document.config, above: selection.layers)
+        guard document.perform(actionName, { $0.insertLayer(layer, at: index) }) else { return nil }
+        selection.select(.layer(layer.id))
+        return layer.id
+    }
+
+    /// `rect` の中央の、半分の大きさの矩形。
+    private static func centered(in rect: MappingConfig.Rect) -> MappingConfig.Rect {
+        .init(
+            x: rect.x + rect.width / 4, y: rect.y + rect.height / 4, width: rect.width / 2, height: rect.height / 2)
     }
 
     /// 消せるものを選んでいるか (層・出力)。
@@ -114,7 +156,7 @@ extension EditorSession {
         document.perform("切り取りを変える") { $0.updateSurface(id) { $0.input = input } }
     }
 
-    /// 面のステージの 4 隅を変える。ドラッグは `document.beginGesture` で挟む。
+    /// 面のステージの隅 (`Surface.corners`) を変える。ドラッグは `document.beginGesture` で挟む。
     /// 映せない形 (裏返る・凹む) は採らない。
     @discardableResult
     public func setSurfaceCorners(_ id: MappingConfig.LayerID, _ corners: [Point]) -> Bool {

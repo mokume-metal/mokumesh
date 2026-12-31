@@ -1,0 +1,140 @@
+{
+  "channel" : "default",
+  "layers" : [
+    {
+      "id" : "wall",
+      "input" : [
+        { "x" : 0, "y" : 0 },
+        { "x" : 1, "y" : 0 },
+        { "x" : 1, "y" : 1 },
+        { "x" : 0, "y" : 1 }
+      ],
+      "kind" : "surface",
+      "name" : "壁",
+      "shape" : {
+        "corners" : [
+          { "x" : 260, "y" : 520 },
+          { "x" : 1660, "y" : 520 },
+          { "x" : 1660, "y" : 1060 },
+          { "x" : 260, "y" : 1060 }
+        ],
+        "kind" : "quad"
+      },
+      "stream" : "wall",
+      "visible" : true
+    },
+    {
+      "id" : "gable",
+      "input" : [
+        { "x" : 0, "y" : 0 },
+        { "x" : 1, "y" : 0 },
+        { "x" : 1, "y" : 1 },
+        { "x" : 0, "y" : 1 }
+      ],
+      "kind" : "surface",
+      "name" : "破風",
+      "shape" : {
+        "corners" : [
+          { "x" : 960, "y" : 40 },
+          { "x" : 1760, "y" : 520 },
+          { "x" : 160, "y" : 520 }
+        ],
+        "kind" : "triangle"
+      },
+      "stream" : "gable",
+      "visible" : true
+    },
+    {
+      "id" : "window",
+      "input" : [
+        { "x" : 0.21875, "y" : 0 },
+        { "x" : 0.78125, "y" : 0 },
+        { "x" : 0.78125, "y" : 1 },
+        { "x" : 0.21875, "y" : 1 }
+      ],
+      "kind" : "surface",
+      "name" : "丸窓",
+      "shape" : {
+        "corners" : [
+          { "x" : 840, "y" : 230 },
+          { "x" : 1080, "y" : 230 },
+          { "x" : 1080, "y" : 470 },
+          { "x" : 840, "y" : 470 }
+        ],
+        "kind" : "circle"
+      },
+      "stream" : "window",
+      "visible" : true
+    },
+    {
+      "id" : "clock",
+      "input" : [
+        { "x" : 0.21875, "y" : 0 },
+        { "x" : 0.78125, "y" : 0 },
+        { "x" : 0.78125, "y" : 1 },
+        { "x" : 0.21875, "y" : 1 }
+      ],
+      "kind" : "surface",
+      "name" : "斜めの丸窓",
+      "shape" : {
+        "corners" : [
+          { "x" : 1240, "y" : 620 },
+          { "x" : 1520, "y" : 680 },
+          { "x" : 1520, "y" : 900 },
+          { "x" : 1240, "y" : 960 }
+        ],
+        "kind" : "circle"
+      },
+      "stream" : "window",
+      "visible" : true
+    },
+    {
+      "id" : "door",
+      "inverted" : true,
+      "kind" : "mask",
+      "name" : "扉",
+      "points" : [
+        { "x" : 560, "y" : 760 },
+        { "x" : 800, "y" : 760 },
+        { "x" : 800, "y" : 1060 },
+        { "x" : 560, "y" : 1060 }
+      ],
+      "visible" : true
+    }
+  ],
+  "outputs" : [
+    {
+      "display" : {
+        "id" : 3,
+        "name" : "EPSON PJ"
+      },
+      "id" : "epson",
+      "regions" : [
+        {
+          "blend" : true,
+          "id" : "front",
+          "keystone" : [
+            { "x" : 0.02, "y" : 0.01 },
+            { "x" : 0.99, "y" : 0.04 },
+            { "x" : 0.97, "y" : 0.98 },
+            { "x" : 0.01, "y" : 0.96 }
+          ],
+          "name" : "正面",
+          "placement" : {
+            "height" : 1080,
+            "width" : 1920,
+            "x" : 0,
+            "y" : 0
+          },
+          "rect" : {
+            "height" : 1,
+            "width" : 1,
+            "x" : 0,
+            "y" : 0
+          }
+        }
+      ]
+    }
+  ],
+  "schemaVersion" : 3
+}

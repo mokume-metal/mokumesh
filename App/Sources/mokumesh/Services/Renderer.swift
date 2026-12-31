@@ -19,7 +19,7 @@ import simd
 /// 3. `bgra8Unorm_srgb` の drawable へ線形の値で書く (層の色空間は Display P3)。8 bit に丸めるのは
 ///    ここの 1 回だけ
 ///
-/// ステージの層 (4 隅の面とマスク) は、受け持つ範囲と台形補正で映り、範囲の外には出ない。モデルの面は、
+/// ステージの層 (モデルでない面とマスク) は、受け持つ範囲と台形補正で映り、範囲の外には出ない。モデルの面は、
 /// 領域の視点 (`MappingConfig.View`) で映り、領域の全体に出る。モデルは先に奥行きだけを描き、手前の面に
 /// 隠れない所だけに色を付ける。奥行きは層ごとに消すので、層どうしは奥行きに依らず並びの順に重なる。
 ///
@@ -310,7 +310,7 @@ final class Renderer: @unchecked Sendable {
         models: [String: RenderModel], blending: Blending?, into target: any MTLTexture, on commands: any MTLCommandBuffer
     ) -> (frames: [SourceFrame], layerCount: Int)? {
         // 頂点が多くてパスを分けて描くことになると、途中の絵を書き出す場所が要る。タイルメモリだけに置くと
-        // 投入が失敗する (MTLCommandBufferError.memoryless)。4 隅の面とマスクだけなら、そこまで増えない
+        // 投入が失敗する (MTLCommandBufferError.memoryless)。ステージの層だけなら、そこまで増えない
         let isBacked = regions.contains { $0.view?.matrix != nil } && layers.contains { $0.surface?.modelPath != nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
