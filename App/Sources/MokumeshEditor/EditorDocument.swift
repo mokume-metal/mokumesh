@@ -34,6 +34,9 @@ public final class EditorDocument {
     /// 続けて変えている途中なら、その始まりの設定と名前。
     @ObservationIgnored private var gesture: (start: MappingConfig, actionName: String)?
 
+    /// 最後に `perform` で取り消しを登録した変更の名前と、変えた後の `revision`。
+    @ObservationIgnored private var lastEdit: (actionName: String, revision: Int)?
+
     public init(config: MappingConfig = MappingConfig(), fileURL: URL? = nil) {
         self.config = config
         self.fileURL = fileURL
@@ -55,15 +58,24 @@ public final class EditorDocument {
 
     /// 設定を変える。映せない形 (`MappingConfig.validate` が断るもの) になる変更は採らない。
     ///
-    /// - Parameter actionName: 取り消しのメニューに出す名前 (「面を消す」など)。
+    /// - Parameters:
+    ///   - actionName: 取り消しのメニューに出す名前 (「面を消す」など)。
+    ///   - continuing: すぐ前の同じ名前の変更の続きか (押し続けた矢印キーなど)。続きなら、取り消しは
+    ///     前の変更と 1 回にまとまる。
     /// - Returns: 変わったか (何も変わらない・映せない形になるなら `false`)。
     @discardableResult
-    public func perform(_ actionName: String, _ body: (inout MappingConfig) -> Void) -> Bool {
+    public func perform(
+        _ actionName: String, continuing: Bool = false, _ body: (inout MappingConfig) -> Void
+    ) -> Bool {
         var next = config
         body(&next)
         guard next != config, (try? next.validate()) != nil else { return false }
-        if gesture == nil { registerUndo(restoring: config, actionName: actionName) }
+        if gesture == nil {
+            let isContinued = continuing && lastEdit.map { $0 == (actionName, revision) } ?? false
+            if !isContinued { registerUndo(restoring: config, actionName: actionName) }
+        }
         set(next)
+        lastEdit = gesture == nil ? (actionName, revision) : nil
         return true
     }
 

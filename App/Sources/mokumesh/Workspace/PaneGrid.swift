@@ -57,7 +57,9 @@ struct PaneGrid: View {
     private func pane(_ kind: PaneKind) -> some View {
         switch kind {
         case .input: InputPane(context: context)
-        case .stage: StagePane(context: context)
+        case .stage:
+            // 合わせている間は、頂点を選ぶ所に替わる。モデルはステージに出ない
+            if session.isCalibrating { ModelPane(context: context) } else { StagePane(context: context) }
         case .projectors: ProjectorLayoutPane(context: context)
         case .output: OutputPane(context: context)
         }
@@ -121,7 +123,7 @@ struct PaneChrome<Content: View>: View {
                     session.paneLayout.toggleCollapsed(kind)
                 }
                 .disabled(maximized)
-                Text(kind.title)
+                Text(kind == .stage && session.isCalibrating ? "モデル" : kind.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -173,30 +175,34 @@ private struct PaneButton: View {
     }
 }
 
-/// 操作窓の下端に浮く状態のカプセル。受け手の不具合・見つからない表示装置・最後の知らせを、
-/// 出すものがあるときだけ出す (チャンネルは窓の subtitle にある)。
+/// 操作窓の下端に浮く状態のカプセル。受け手の不具合・見つからない表示装置・モデルが映らない訳・最後の
+/// 知らせを、出すものがあるときだけ出す (チャンネルは窓の subtitle にある)。
 struct StatusCapsule: View {
     let context: AppContext
 
     var body: some View {
         let error = context.status.receiverError
         let missing = context.session.missingDisplays.map(\.display.name)
+        // 合わせている間は、あと何が要るかをモデルのペインが伝える
+        let problems =
+            context.hub.models.problems
+            + (context.session.isCalibrating ? [] : context.session.document.config.viewProblems)
         let message = context.status.message
-        if error != nil || !missing.isEmpty || message != nil {
+        if error != nil || !missing.isEmpty || !problems.isEmpty || message != nil {
             HStack(spacing: 12) {
                 if let error {
-                    Label(error, systemImage: "antenna.radiowaves.left.and.right.slash")
-                        .foregroundStyle(.red)
+                    notice(error, symbol: "antenna.radiowaves.left.and.right.slash", color: .red)
                 }
                 if !missing.isEmpty {
-                    Label(
+                    notice(
                         "見つからない表示装置: \(missing.joined(separator: ", "))",
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
-                    .foregroundStyle(.yellow)
+                        symbol: "exclamationmark.triangle.fill", color: .yellow)
+                }
+                if !problems.isEmpty {
+                    notice(problems.joined(separator: " / "), symbol: "exclamationmark.triangle.fill", color: .yellow)
                 }
                 if let message {
-                    Text(message).foregroundStyle(.secondary)
+                    Text(message)
                 }
             }
             .font(.callout)
@@ -205,6 +211,15 @@ struct StatusCapsule: View {
             .padding(.vertical, 7)
             .glassEffect(.regular, in: .capsule)
             .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
+
+    /// 不具合の知らせ。ガラスの上で文が沈まないよう、色は絵だけに付ける。
+    private func notice(_ text: String, symbol: String, color: Color) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(color)
         }
     }
 }

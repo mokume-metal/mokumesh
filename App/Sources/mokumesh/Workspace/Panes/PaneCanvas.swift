@@ -45,8 +45,8 @@ struct PaneCanvas<Overlay: View>: View {
         self.onTap = onTap
     }
 
-    /// ドラッグで形を変える口を渡す。
-    func dragging(_ drag: PaneDrag) -> Self {
+    /// ドラッグで形を変える口を渡す。`nil` ならドラッグを受けない。
+    func dragging(_ drag: PaneDrag?) -> Self {
         var copy = self
         copy.drag = drag
         return copy
@@ -183,6 +183,8 @@ enum PaneDrawing {
     static let unselected = Color.white.opacity(0.55)
     static let projector = Color.cyan.opacity(0.6)
     static let keystone = Color.yellow
+    /// モデルに合わせる頂点の印。プロジェクタが映す印と同じ色にする。
+    static func calibration(selected: Bool) -> Color { selected ? .red : .yellow }
     /// マスクの輪郭の破線。
     static let maskDash = StrokeStyle(lineWidth: 1, dash: [6, 4])
 
@@ -195,6 +197,17 @@ enum PaneDrawing {
             .background(selected ? AnyShapeStyle(Self.selected) : AnyShapeStyle(.black.opacity(0.55)), in: .capsule)
             .foregroundStyle(.white)
             .lineLimit(1)
+            .fixedSize()
+    }
+
+    /// 頂点の印に添える札。映像の色に埋もれないよう、黒い地に載せる。
+    static func calibrationTag(_ text: String, selected: Bool) -> some View {
+        Text(text)
+            .font(.caption2.weight(.bold).monospacedDigit())
+            .foregroundStyle(calibration(selected: selected))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(.black.opacity(0.7), in: .capsule)
             .fixedSize()
     }
 

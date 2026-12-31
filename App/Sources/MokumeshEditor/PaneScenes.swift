@@ -39,6 +39,15 @@ public enum PaneScenes {
             layers: config.layers)
     }
 
+    /// モデルのペイン: 設定のモデルだけを、`view` から見て映す。
+    public static func model(_ config: MappingConfig, view: MappingConfig.View, viewport: Viewport) -> RenderScene {
+        RenderScene(
+            regions: [
+                .init(id: .init("model"), name: "model", rect: viewport.normalized(viewport.modelFrame), view: view)
+            ],
+            layers: config.layers.filter { $0.surface?.modelPath != nil })
+    }
+
     /// 入力のペインで見せるモデルの範囲 (映像の画素)。大きさが分からなければ 16:9。
     public static func inputModel(pixelSize: PixelSize?) -> MappingConfig.Rect {
         guard let pixelSize, pixelSize.width > 0, pixelSize.height > 0 else {

@@ -40,6 +40,19 @@ extension EditorSession {
         return mask.id
     }
 
+    /// 立体のモデル (OBJ) を面として足し、選ぶ。置く場所は選んでいる層の真上 (無ければ一番上)。
+    @discardableResult
+    public func addModel(at url: URL) -> MappingConfig.LayerID? {
+        let config = document.config
+        let surface = MappingConfig.Surface(
+            name: url.deletingPathExtension().lastPathComponent, stream: inputStream ?? "main",
+            shape: .model(path: url.path))
+        let index = HierarchyOrder.insertionIndex(in: config, above: selection.layers)
+        guard document.perform("モデルを足す", { $0.insertLayer(.surface(surface), at: index) }) else { return nil }
+        selection.select(.layer(surface.id))
+        return surface.id
+    }
+
     /// 消せるものを選んでいるか (層・出力)。
     public var canDeleteSelection: Bool {
         selection.items.contains {

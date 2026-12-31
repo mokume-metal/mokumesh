@@ -87,7 +87,7 @@ private struct LayerInspector: View {
                     } header: {
                         Text("モデル")
                     } footer: {
-                        Text("設定に視点 (view) を書いた領域に映ります。ステージには出ません。")
+                        Text("ツールバーの「モデル合わせ」で頂点を合わせたプロジェクタに映ります。ステージには出ません。")
                     }
                 }
             }
@@ -245,6 +245,7 @@ private struct RegionInspector: View {
                 }
             }
             Section("受け持つ範囲 (ステージの画素)") { RectRows(rect: region.placement, digits: 0) }
+            CalibrationSection(session: session, region: region)
             OverlapSection(session: session, region: region.id)
             Section {
                 Toggle(
@@ -263,6 +264,68 @@ private struct RegionInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 領域の視点を、モデルの頂点に合わせる。点ごとのずれと、あと何が要るかを出す。
+private struct CalibrationSection: View {
+    let session: EditorSession
+    let region: MappingConfig.Region
+
+    var body: some View {
+        let marks = session.calibrationMarks(in: region)
+        let hasModel = session.document.config.layers.contains { $0.surface?.modelPath != nil }
+        if hasModel || region.view != nil {
+            Section {
+                Toggle(
+                    "頂点を合わせる",
+                    isOn: Binding(get: { session.isCalibrating }, set: { session.isCalibrating = $0 }))
+                ForEach(marks.filter { $0.isPlaced || session.isCalibrating }, id: \.number) { mark in
+                    row(mark)
+                }
+                if region.view != nil {
+                    Button("視点を消す", role: .destructive) { session.resetView(region.id) }
+                }
+            } header: {
+                Text("モデルに合わせる")
+            } footer: {
+                Text(session.calibrationGuide(for: region))
+            }
+        }
+    }
+
+    private func row(_ mark: CalibrationMark) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                session.isCalibrating = true
+                session.selectCalibrationVertex(mark.model)
+            } label: {
+                HStack(spacing: 6) {
+                    Text("\(mark.number)")
+                        .foregroundStyle(mark.isSelected ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    Text(Self.coordinates(mark.model)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text(mark.isPlaced ? mark.error.map(EditorSession.pixels) ?? "—" : "動かすと決まる")
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fontWeight(mark.isSelected ? .semibold : .regular)
+            .help("この頂点を選ぶ")
+            if mark.isPlaced {
+                Button("消す", systemImage: "minus.circle") { session.removeCalibrationPoint(mark.model, in: region.id) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("この頂点の対応を消す")
+            }
+        }
+        .monospacedDigit()
+    }
+
+    private static func coordinates(_ point: Point3) -> String {
+        [point.x, point.y, point.z].map { $0.formatted(.number.precision(.significantDigits(1...4)).grouping(.never)) }
+            .joined(separator: ", ")
     }
 }
 

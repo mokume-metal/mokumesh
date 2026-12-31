@@ -62,7 +62,7 @@ final class OutputWindow: NSWindow {
     func stop() { content.canvas.stop() }
 }
 
-/// 出力の窓の中身。Metal の層に描き、台形補正の目印を別の層に重ねる。
+/// 出力の窓の中身。Metal の層に描き、台形補正の 4 隅か、モデルに合わせる頂点の印を別の層に重ねる。
 @MainActor
 private final class OutputContentView: NSView {
     let canvas: OutputCanvasView
@@ -72,8 +72,20 @@ private final class OutputContentView: NSView {
     private let overlay = CALayer()
     /// ドラッグ中・矢印で動かす隅。
     private var selected: (region: MappingConfig.RegionID, corner: Int)?
+    /// 掴んでいる頂点の印の、ポインタからのずれ (point)。掴んでいなければ `nil`。
+    private var markOffset: CGVector?
+
+    /// 目印を決めるもの。
+    private struct OverlayState: Equatable {
+        var revision: Int
+        var handles: OutputHandles?
+        var size: CGSize
+        var corner: KeystoneHandles.Hit?
+        var calibrationRegion: MappingConfig.RegionID?
+        var calibrationVertex: Point3?
+    }
     /// 目印を描いたときの状態。変わったときだけ描き直す。
-    private var drawnState: (revision: Int, showsHandles: Bool, size: CGSize, selected: String)?
+    private var drawnState: OverlayState?
 
     private var session: EditorSession { context.session }
     private var regions: [MappingConfig.Region] { context.document.config.output(outputID)?.regions ?? [] }
@@ -124,17 +136,24 @@ private final class OutputContentView: NSView {
     }
 
     private func refreshOverlayIfNeeded() {
-        let state = (
-            revision: context.document.revision, showsHandles: session.showsKeystoneHandles, size: bounds.size,
-            selected: selected.map { "\($0.region)-\($0.corner)" } ?? ""
-        )
-        if let drawnState, drawnState == state { return }
+        let state = OverlayState(
+            revision: context.document.revision, handles: session.handles, size: bounds.size,
+            corner: selected.map { .init(region: $0.region, corner: $0.corner) },
+            calibrationRegion: calibrationRegion?.id, calibrationVertex: session.calibrationVertex)
+        if drawnState == state { return }
         drawnState = state
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         overlay.sublayers = nil
-        guard state.showsHandles else { return }
+        switch state.handles {
+        case .keystone: drawKeystone()
+        case .calibration: if let region = calibrationRegion { drawCalibration(region) }
+        case nil: break
+        }
+    }
+
+    private func drawKeystone() {
         for region in regions {
             let points = region.keystone.map { viewPoint($0, in: region) }
             let outline = CAShapeLayer()
@@ -158,13 +177,118 @@ private final class OutputContentView: NSView {
         }
     }
 
+    // MARK: - モデルに合わせる頂点
+
+    /// モデルに合わせている領域。この出力の領域でなければ `nil`。
+    private var calibrationRegion: MappingConfig.Region? {
+        guard session.isCalibrating, let region = session.calibrationRegion else { return nil }
+        return regions.first { $0.id == region.id }
+    }
+
+    /// モデルの輪郭と、頂点の印を描く。割った出力で隣のプロジェクタへはみ出さないよう、領域で切る。
+    private func drawCalibration(_ region: MappingConfig.Region) {
+        let group = CALayer()
+        group.frame = overlay.bounds
+        let clip = CALayer()
+        let low = viewPoint(Point(x: 0, y: 1), in: region), high = viewPoint(Point(x: 1, y: 0), in: region)
+        clip.frame = CGRect(x: low.x, y: low.y, width: high.x - low.x, height: high.y - low.y)
+        clip.backgroundColor = NSColor.black.cgColor
+        group.mask = clip
+        overlay.addSublayer(group)
+
+        if let view = region.view {
+            let path = CGMutablePath()
+            for outline in context.hub.models.outlines(in: context.document.config) {
+                for segment in outline.segments(from: view) {
+                    path.move(to: viewPoint(segment.from, in: region))
+                    path.addLine(to: viewPoint(segment.to, in: region))
+                }
+            }
+            let lines = CAShapeLayer()
+            lines.path = path
+            lines.strokeColor = NSColor.white.withAlphaComponent(0.8).cgColor
+            lines.fillColor = nil
+            lines.lineWidth = 1
+            group.addSublayer(lines)
+        }
+        for mark in session.calibrationMarks(in: region) {
+            let layer = CAShapeLayer()
+            layer.path = Self.crosshair(at: viewPoint(mark.image, in: region))
+            layer.strokeColor = (mark.isSelected ? NSColor.systemRed : NSColor.systemYellow).cgColor
+            layer.fillColor = nil
+            layer.lineWidth = mark.isSelected ? 2 : 1
+            // 選んだだけで、まだ点に加えていない印は破線にする
+            if !mark.isPlaced { layer.lineDashPattern = [4, 3] }
+            group.addSublayer(layer)
+        }
+    }
+
+    /// 十字と円。実物の角と見比べられるよう、中心は空ける。
+    private static func crosshair(at center: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        let radius = CalibrationMark.size / 2, gap = 2.0, arm = CalibrationMark.reach
+        path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+        for (dx, dy) in [(1.0, 0.0), (-1, 0), (0, 1), (0, -1)] {
+            path.move(to: CGPoint(x: center.x + dx * gap, y: center.y + dy * gap))
+            path.addLine(to: CGPoint(x: center.x + dx * arm, y: center.y + dy * arm))
+        }
+        return path
+    }
+
+    /// 印を掴む。印が無ければ、そこにある領域を合わせる相手にする。
+    private func grabMark(at location: CGPoint) {
+        if let region = calibrationRegion,
+            let mark = CalibrationMark.hit(
+                Point(x: location.x, y: location.y), marks: session.calibrationMarks(in: region),
+                position: {
+                    let point = viewPoint($0, in: region)
+                    return Point(x: point.x, y: point.y)
+                })
+        {
+            let at = viewPoint(mark.image, in: region)
+            markOffset = CGVector(dx: at.x - location.x, dy: at.y - location.y)
+            session.selectCalibrationVertex(mark.model)
+            context.document.beginGesture(EditorSession.calibrationAction)
+            return
+        }
+        let under = regions.first { region in
+            let point = regionPoint(location, in: region)
+            return (0..<1).contains(point.x) && (0..<1).contains(point.y)
+        }
+        if let under { session.selection.select(.region(under.id)) }
+    }
+
+    private func dragMark(to location: CGPoint) {
+        guard let markOffset, let region = calibrationRegion else { return }
+        session.moveCalibrationVertex(
+            in: region.id,
+            to: regionPoint(CGPoint(x: location.x + markOffset.dx, y: location.y + markOffset.dy), in: region))
+    }
+
+    /// 印を動かすキー。受けなければ `false`。
+    private func calibrationKey(_ event: NSEvent) -> Bool {
+        let command: CalibrationCommand
+        switch event.keyCode {
+        case 123: command = .move(x: -1, y: 0)
+        case 124: command = .move(x: 1, y: 0)
+        case 125: command = .move(x: 0, y: 1)
+        case 126: command = .move(x: 0, y: -1)
+        case 36, 76: command = .place
+        case 51, 117: command = .remove
+        default: return false
+        }
+        return session.perform(
+            command, isLarge: event.modifierFlags.contains(.shift), isRepeating: event.isARepeat)
+    }
+
     // MARK: - 操作
 
     override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        guard session.showsKeystoneHandles else { return }
         let location = convert(event.locationInWindow, from: nil)
+        if session.isCalibrating { return grabMark(at: location) }
+        guard session.showsKeystoneHandles else { return }
         let hit = KeystoneHandles.hit(
             Point(x: location.x, y: bounds.height - location.y), regions: regions, width: bounds.width,
             height: bounds.height, isSelected: { session.selection.contains(.region($0)) })
@@ -177,6 +301,7 @@ private final class OutputContentView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if session.isCalibrating { return dragMark(to: convert(event.locationInWindow, from: nil)) }
         guard session.showsKeystoneHandles, let selected,
             let region = context.document.config.region(selected.region)
         else { return }
@@ -185,6 +310,7 @@ private final class OutputContentView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        markOffset = nil
         context.document.endGesture()
     }
 
@@ -193,6 +319,7 @@ private final class OutputContentView: NSView {
             onEscape()
             return
         }
+        if session.isCalibrating, calibrationRegion != nil, calibrationKey(event) { return }
         guard session.showsKeystoneHandles, let selected, let region = context.document.config.region(selected.region)
         else { return super.keyDown(with: event) }
         // 1 回で 1 画素 (shift で 10 画素) 動かす
