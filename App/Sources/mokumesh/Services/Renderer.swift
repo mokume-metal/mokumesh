@@ -6,6 +6,7 @@ import Metal
 import MokumeshLink
 import MokumeshMapping
 import QuartzCore
+import os
 import simd
 
 /// ステージの層を、領域ごとに半精度の絵へ描き、仕上げて drawable へ書く (ADR-0005 決定 4)。
@@ -28,8 +29,9 @@ import simd
 /// | --- | --- | --- | --- |
 /// | 専用の受け渡し | 面を `rgba8Unorm_srgb` で読む (線形で補間される) | straight なので黒の上へ `rgb × a` | 絵の上端 |
 /// | Syphon | そのまま読み、断片で sRGB の曲線を外す | 乗算済み (Syphon の慣習) なので `rgb` をそのまま | 絵の下端 (Syphon の規約) なので、読むときに上下を返す |
-@MainActor
-final class Renderer {
+///
+/// どの thread から描いてもよい。出力ごとの列 (`OutputLane`) と、ペインの main thread が同時に描く。
+final class Renderer: @unchecked Sendable {
     static let drawablePixelFormat = MTLPixelFormat.bgra8Unorm_srgb
     /// 層を重ねる絵の形式。線形で持つ。
     private static let pictureFormat = MTLPixelFormat.rgba16Float
@@ -47,12 +49,6 @@ final class Renderer {
     private let depthResetPipeline: any MTLRenderPipelineState
     private let depthUse: DepthUse
     private let sampler: any MTLSamplerState
-    /// 面を包んだ texture。面の識別子で引く。面の組が替わると古いものは使われなくなるので、
-    /// 溜まりすぎたら捨てる。
-    private var textures: [IOSurfaceID: any MTLTexture] = [:]
-
-    /// パスの間だけ使う添付。中身は次に描くときへ残らないので、使い回す。
-    private var scratches: [Scratch: any MTLTexture] = [:]
 
     /// パスの間だけ使う添付の種類。
     private struct Scratch: Hashable {
@@ -90,6 +86,17 @@ final class Renderer {
             self.visible = visible
         }
     }
+
+    /// 使い回す texture。
+    private struct Reused {
+        /// 面を包んだ texture。面の識別子で引く。面の組が替わると古いものは使われなくなるので、
+        /// 溜まりすぎたら捨てる。
+        var textures: [IOSurfaceID: any MTLTexture] = [:]
+        /// パスの間だけ使う添付。中身は次に描くときへ残らず、メモリにも場所を取るものは Metal が投入の順に
+        /// 使わせるので、同じ大きさの出力を同時に描いても混ざらない。
+        var scratches: [Scratch: any MTLTexture] = [:]
+    }
+    private let reused = OSAllocatedUnfairLock(uncheckedState: Reused())
 
     /// 領域が drawable の中で占める範囲 (画素)。
     struct RegionFrame {
@@ -182,16 +189,25 @@ final class Renderer {
         self.sampler = sampler
     }
 
+    /// `layer` の次の drawable に描く。空くまで呼んだ側を待たせる。
+    func draw(
+        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
+        models: [String: RenderModel] = [:], into layer: CAMetalLayer
+    ) {
+        guard let drawable = layer.nextDrawable() else { return }
+        draw(regions: regions, layers: layers, frames: frames, models: models, into: drawable)
+    }
+
     /// 1 枚の drawable に、領域を全部描く。`frames` は映像の名前で、`models` は面に書かれたモデルの場所で引く。
     ///
     /// 描いた絵 (`SourceFrame`) は投入が終わるまで持ち続ける — 持っている間は受け手が面を
     /// 送り手へ返さないので、GPU が読んでいる途中に上書きされない。
     func draw(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], frames: [String: SourceFrame],
-        models: [String: RenderModel] = [:], into layer: CAMetalLayer,
+        models: [String: RenderModel] = [:], into drawable: any CAMetalDrawable,
         presented: (@Sendable (_ presentedTime: Double, _ frames: [SourceFrame]) -> Void)? = nil
     ) {
-        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer(),
+        guard let commands = queue.makeCommandBuffer(),
             let used = encode(regions: regions, layers: layers, frames: frames, models: models, into: drawable.texture,
                 on: commands)
         else { return }
@@ -386,14 +402,16 @@ final class Renderer {
 
     /// パスの間だけ使う添付。描く先と同じ大きさで、使い回す。
     private func scratch(_ kind: Scratch) -> (any MTLTexture)? {
-        if let texture = scratches[kind] { return texture }
-        if scratches.count > 24 { scratches = [:] }
+        if let texture = reused.withLockUnchecked({ $0.scratches[kind] }) { return texture }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: kind.format, width: kind.width, height: kind.height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = kind.isBacked ? .private : .memoryless
-        let texture = device.makeTexture(descriptor: descriptor)
-        scratches[kind] = texture
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        reused.withLockUnchecked { reused in
+            if reused.scratches.count > 24 { reused.scratches = [:] }
+            reused.scratches[kind] = texture
+        }
         return texture
     }
 
@@ -480,17 +498,19 @@ final class Renderer {
     /// 専用の受け渡しの面を、`rgba8Unorm_srgb` の texture に包む。面の識別子で覚えておく。
     func texture(for frame: LinkFrame) -> (any MTLTexture)? {
         let id = IOSurfaceGetID(frame.surface)
-        if let texture = textures[id], texture.width == frame.width, texture.height == frame.height {
+        if let texture = reused.withLockUnchecked({ $0.textures[id] }), texture.width == frame.width, texture.height == frame.height {
             return texture
         }
-        if textures.count > 12 { textures = [:] }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm_srgb, width: frame.width, height: frame.height, mipmapped: false)
         descriptor.usage = .shaderRead
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor, iosurface: frame.surface, plane: 0)
         else { return nil }
-        textures[id] = texture
+        reused.withLockUnchecked { reused in
+            if reused.textures.count > 12 { reused.textures = [:] }
+            reused.textures[id] = texture
+        }
         return texture
     }
 

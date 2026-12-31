@@ -4,12 +4,14 @@
 import Foundation
 import Metal
 import MokumeshMapping
+import Observation
 
 /// 設定が使うモデルのファイルを読み、描ける形で持つ。
 ///
 /// 設定が変わるたびに `update` を呼ぶ。読むのは、初めて使うファイルと、前に読んでから書き換えられた
-/// ファイルだけ。
+/// ファイルだけ。`models` を読んで描く側 (`OutputFeed`) は、変わったことを観測で知る。
 @MainActor
+@Observable
 final class ModelLibrary {
     /// 読めたモデル。面に書かれた場所 (`Surface.modelPath`) で引く。
     private(set) var models: [String: RenderModel] = [:]
