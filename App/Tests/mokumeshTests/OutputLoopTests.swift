@@ -172,7 +172,8 @@ struct OutputLoopTests {
         let surface = MappingConfig.Surface(name: "box", stream: "main", shape: .model(path: file.path))
         let output = MappingConfig.Output(id: Self.id(1), display: .init(name: "PJ", id: 1), regions: [])
         let config = MappingConfig(layers: [.surface(surface)], outputs: [output])
-        let hub = FrameHub(renderer: try #require(Renderer()))
+        let renderer = try #require(Renderer())
+        let hub = FrameHub(renderer: renderer)
         let feed = OutputFeed(session: EditorSession(document: EditorDocument(config: config)), hub: hub)
 
         // 描く列が受け取った、最後の場面が使うモデル
