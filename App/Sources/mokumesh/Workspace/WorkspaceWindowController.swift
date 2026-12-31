@@ -54,6 +54,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.setFrameAutosaveName("mokumesh.workspace")
         context.document.observeChanges { [weak self] _, _ in self?.refreshTitle() }
         refreshTitle()
+        followChanges { [weak self] in self?.refreshToggles() }
         updateControlDisplay()
     }
 
@@ -245,14 +246,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        if item.itemIdentifier == ToolbarID.keystone {
-            // 押したままの見た目で、いま出しているかを示す
-            (item.view as? NSButton)?.state = session.showsKeystoneHandles ? .on : .off
+        canPerform(item.action)
+    }
+
+    /// 入り切りのボタンの押したままの見た目を、いまの状態に合わせる。
+    ///
+    /// `view` を持つ項目には、AppKit が `validateToolbarItem` を自動では呼ばない。状態はメニューや
+    /// inspector からも変わるので、変わったことを観測して呼ぶ。
+    private func refreshToggles() {
+        // 項目がまだ無くても状態を読み、観測の対象にする
+        let states = [
+            ToolbarID.keystone: session.showsKeystoneHandles, ToolbarID.calibration: session.isCalibrating,
+        ]
+        for item in window?.toolbar?.items ?? [] {
+            guard let isOn = states[item.itemIdentifier] else { continue }
+            (item.view as? NSButton)?.state = isOn ? .on : .off
         }
-        if item.itemIdentifier == ToolbarID.calibration {
-            (item.view as? NSButton)?.state = session.isCalibrating ? .on : .off
-        }
-        return canPerform(item.action)
     }
 
     /// 足すメニュー。表示装置は抜き差しで変わるので、開くたびに作り直す。
