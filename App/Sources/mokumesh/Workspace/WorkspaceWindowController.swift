@@ -4,6 +4,7 @@
 import AppKit
 import MokumeshEditor
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 操作窓。階層・中央のペイン・inspector を `NSSplitViewController` の 3 項目に並べる
 /// (ADR-0003 決定 8)。
@@ -106,6 +107,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         session.addMask()
     }
 
+    /// OBJ のファイルを選ばせて、モデルの面として足す。
+    @objc func addModel(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.message = "立体のモデル (OBJ) を選んでください。"
+        if let type = UTType(filenameExtension: "obj") { panel.allowedContentTypes = [type] }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // 読めなければ、理由が下端に出る
+        session.addModel(at: url)
+    }
+
     @objc func delete(_ sender: Any?) {
         session.deleteSelection()
     }
@@ -117,6 +128,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
 
     @objc func toggleKeystoneHandles(_ sender: Any?) {
         session.showsKeystoneHandles.toggle()
+    }
+
+    @objc func toggleCalibration(_ sender: Any?) {
+        session.isCalibrating.toggle()
     }
 
     @objc func addOutput(_ sender: NSMenuItem) {
@@ -134,6 +149,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return pane != nil
         case #selector(toggleKeystoneHandles(_:)):
             menuItem.state = session.showsKeystoneHandles ? .on : .off
+            return true
+        case #selector(toggleCalibration(_:)):
+            menuItem.state = session.isCalibrating ? .on : .off
             return true
         default:
             return true
@@ -154,12 +172,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         static let add = NSToolbarItem.Identifier("mokumesh.add")
         static let delete = NSToolbarItem.Identifier("mokumesh.delete")
         static let keystone = NSToolbarItem.Identifier("mokumesh.keystone")
+        static let calibration = NSToolbarItem.Identifier("mokumesh.calibration")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .toggleSidebar, .sidebarTrackingSeparator, ToolbarID.add, ToolbarID.delete, .flexibleSpace,
-            ToolbarID.keystone, .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector,
+            ToolbarID.keystone, ToolbarID.calibration, .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector,
         ]
     }
 
@@ -186,18 +205,15 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
             return button(
                 identifier, symbol: "trash", label: "消す", tip: "選んだ面・マスク・出力を消す", action: #selector(delete(_:)))
         case ToolbarID.keystone:
-            // 入り切りの状態を見せるため、押したままになるボタンを置く
-            let item = button(
+            return toggle(
                 identifier, symbol: "skew", label: "4 隅",
                 tip: "出力の窓に台形補正の 4 隅を出し、ドラッグと矢印キー (shift で 10 画素) で動かす",
                 action: #selector(toggleKeystoneHandles(_:)))
-            let toggle = NSButton(
-                image: item.image!, target: self, action: #selector(toggleKeystoneHandles(_:)))
-            toggle.setButtonType(.pushOnPushOff)
-            toggle.bezelStyle = .toolbar
-            toggle.toolTip = item.toolTip
-            item.view = toggle
-            return item
+        case ToolbarID.calibration:
+            return toggle(
+                identifier, symbol: "cube.transparent", label: "モデル合わせ",
+                tip: "モデルの頂点の印をプロジェクタで映し、ドラッグと矢印キー (shift で 10 画素) で実物の角へ合わせる",
+                action: #selector(toggleCalibration(_:)))
         default:
             return nil
         }
@@ -215,10 +231,26 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         return item
     }
 
+    /// 入り切りの状態を見せるため、押したままになるボタン。
+    private func toggle(
+        _ identifier: NSToolbarItem.Identifier, symbol: String, label: String, tip: String, action: Selector
+    ) -> NSToolbarItem {
+        let item = button(identifier, symbol: symbol, label: label, tip: tip, action: action)
+        let toggle = NSButton(image: item.image!, target: self, action: action)
+        toggle.setButtonType(.pushOnPushOff)
+        toggle.bezelStyle = .toolbar
+        toggle.toolTip = item.toolTip
+        item.view = toggle
+        return item
+    }
+
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if item.itemIdentifier == ToolbarID.keystone {
             // 押したままの見た目で、いま出しているかを示す
             (item.view as? NSButton)?.state = session.showsKeystoneHandles ? .on : .off
+        }
+        if item.itemIdentifier == ToolbarID.calibration {
+            (item.view as? NSButton)?.state = session.isCalibrating ? .on : .off
         }
         return canPerform(item.action)
     }
@@ -231,6 +263,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         menu.addItem(NSMenuItem())
         menu.addItem(withTitle: "面を足す", action: #selector(addSurface(_:)), keyEquivalent: "").target = self
         menu.addItem(withTitle: "マスクを足す", action: #selector(addMask(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "モデルを足す…", action: #selector(addModel(_:)), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "出力を足す"))
         for display in session.displays {

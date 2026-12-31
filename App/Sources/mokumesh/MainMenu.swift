@@ -39,6 +39,7 @@ enum MainMenu {
             .separator(),
             item("面を足す", #selector(WorkspaceWindowController.addSurface(_:)), "n", [.command, .shift]),
             item("マスクを足す", #selector(WorkspaceWindowController.addMask(_:)), "m", [.command, .shift]),
+            item("モデルを足す…", #selector(WorkspaceWindowController.addModel(_:)), "", []),
             // 素の ⌫ は文字の入力に要るので、⌘⌫ にする (階層では素の ⌫ も効く)
             item("消す", #selector(NSText.delete(_:)), "\u{8}"),
         ]))
@@ -57,6 +58,9 @@ enum MainMenu {
             .separator(),
             item(
                 "台形補正の 4 隅を出力の窓に出す", #selector(WorkspaceWindowController.toggleKeystoneHandles(_:)), "k",
+                [.command, .option]),
+            item(
+                "モデルの頂点を実物に合わせる", #selector(WorkspaceWindowController.toggleCalibration(_:)), "j",
                 [.command, .option]),
         ]
         menu.addItem(submenu("表示", viewItems))

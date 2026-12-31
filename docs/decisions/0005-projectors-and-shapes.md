@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
 
 採用 (2026-12-30・[#54](https://github.com/mokume-metal/mokumesh/issues/54))。ADR-0001 決定 5・決定 6 と、ADR-0002 決定 1・2 を一部改める。ADR-0004 は本体の名乗りを入力にする設計 ([#45](https://github.com/mokume-metal/mokumesh/issues/45)) の番号である。
 
-決定 4 の中間の絵と仕上げ、決定 3 の三角形は [#64](https://github.com/mokume-metal/mokumesh/issues/64) で、決定 4 の更新のそろえ方と main thread の外での描画は [#65](https://github.com/mokume-metal/mokumesh/issues/65) で、決定 2 の立体用の投影と、決定 3 のモデル・設定の版 3 は [#66](https://github.com/mokume-metal/mokumesh/issues/66) で実装した。モデルを実物の立体へ映す確認は、較正の画面 ([#67](https://github.com/mokume-metal/mokumesh/issues/67)) の後に行う。残りはまだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
+決定 4 の中間の絵と仕上げ、決定 3 の三角形は [#64](https://github.com/mokume-metal/mokumesh/issues/64) で、決定 4 の更新のそろえ方と main thread の外での描画は [#65](https://github.com/mokume-metal/mokumesh/issues/65) で、決定 2 の立体用の投影と、決定 3 のモデル・設定の版 3 は [#66](https://github.com/mokume-metal/mokumesh/issues/66) で、点を合わせる較正の画面は [#67](https://github.com/mokume-metal/mokumesh/issues/67) で実装した。モデルを実物の立体へ映す確認は、これから行う。残りはまだ実装していない。工程は [#62](https://github.com/mokume-metal/mokumesh/issues/62) に置く。
 
 ## 文脈
 

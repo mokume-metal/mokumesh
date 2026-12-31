@@ -57,7 +57,9 @@ struct PaneGrid: View {
     private func pane(_ kind: PaneKind) -> some View {
         switch kind {
         case .input: InputPane(context: context)
-        case .stage: StagePane(context: context)
+        case .stage:
+            // 合わせている間は、頂点を選ぶ所に替わる。モデルはステージに出ない
+            if session.isCalibrating { ModelPane(context: context) } else { StagePane(context: context) }
         case .projectors: ProjectorLayoutPane(context: context)
         case .output: OutputPane(context: context)
         }
@@ -121,7 +123,7 @@ struct PaneChrome<Content: View>: View {
                     session.paneLayout.toggleCollapsed(kind)
                 }
                 .disabled(maximized)
-                Text(kind.title)
+                Text(kind == .stage && session.isCalibrating ? "モデル" : kind.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
