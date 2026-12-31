@@ -30,6 +30,9 @@ let package = Package(
         .package(path: ".."),
         // 計測のための送り手 (Examples/LatencyBench) だけが使う
         .package(url: "https://github.com/mokume-metal/mokume.git", .upToNextMinor(from: "0.58.0")),
+        // アプリの更新 (#85)。配った版の更新を受け持つので、版を固定して意図して上げる。
+        // 一覧と鍵を作る道具も同じ取得物に入っている (scripts/make-appcast.sh)
+        .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.2"),
     ],
     targets: [
         .binaryTarget(
@@ -54,6 +57,7 @@ let package = Package(
                 .product(name: "MokumeshLink", package: root),
                 .product(name: "MokumeshMapping", package: root),
                 "Syphon",
+                .product(name: "Sparkle", package: "Sparkle"),
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]),
         // アプリの部品のうち、AppKit か Metal を使うので MokumeshEditor に置けないもの

@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var context: AppContext?
     private var outputs: OutputWindowController?
     private var workspace: WorkspaceWindowController?
+    /// 編集の起動だけが持つ。
+    private var updater: Updater?
 
     init(arguments: Arguments) {
         self.arguments = arguments
@@ -97,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let workspace = WorkspaceWindowController(context: context)
             self.workspace = workspace
             workspace.showWindow(nil)
+            if arguments.measure == nil { updater = Updater(context: context) }
         }
         outputs.reconcile()
         NSApp.activate()
@@ -107,8 +110,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if arguments.isUnattended, Updater.isQuitRequestedByInstaller { return .terminateCancel }
         guard workspace != nil, let context, context.document.isDirty else { return .terminateNow }
         return confirmDiscardingChanges(context, action: "終了") ? .terminateNow : .terminateCancel
+    }
+
+    // MARK: - 更新
+
+    @objc func checkForUpdates(_ sender: Any?) {
+        updater?.check()
     }
 
     // MARK: - ファイル (メニューから responder chain で届く)
@@ -187,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard workspace != nil else { return false }
+        if menuItem.action == #selector(checkForUpdates(_:)) { return updater?.canCheck ?? false }
         return true
     }
 }

@@ -173,8 +173,8 @@ private struct PaneButton: View {
     }
 }
 
-/// 操作窓の下端に浮く状態のカプセル。受け手の不具合・見つからない表示装置・最後の知らせを、
-/// 出すものがあるときだけ出す (チャンネルは窓の subtitle にある)。
+/// 操作窓の下端に浮く状態のカプセル。受け手の不具合・見つからない表示装置・新しい版・
+/// 最後の知らせを、出すものがあるときだけ出す (チャンネルは窓の subtitle にある)。
 struct StatusCapsule: View {
     let context: AppContext
 
@@ -182,7 +182,9 @@ struct StatusCapsule: View {
         let error = context.status.receiverError
         let missing = context.session.missingDisplays.map(\.display.name)
         let message = context.status.message
-        if error != nil || !missing.isEmpty || message != nil {
+        // 全画面で映し始めたら引っ込め、やめたらまた出す
+        let update = context.session.isProjecting ? nil : context.status.availableUpdate
+        if error != nil || !missing.isEmpty || update != nil || message != nil {
             HStack(spacing: 12) {
                 if let error {
                     Label(error, systemImage: "antenna.radiowaves.left.and.right.slash")
@@ -194,6 +196,10 @@ struct StatusCapsule: View {
                         systemImage: "exclamationmark.triangle.fill"
                     )
                     .foregroundStyle(.yellow)
+                }
+                if let update {
+                    Button("新しい版 \(update.version) を入れる…", systemImage: "arrow.down.circle", action: update.show)
+                        .buttonStyle(.borderless)
                 }
                 if let message {
                     Text(message).foregroundStyle(.secondary)

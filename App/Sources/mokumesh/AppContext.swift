@@ -39,4 +39,12 @@ final class AppStatus {
     var message: String?
     /// 受け手を起こせなかった訳。
     var receiverError: String?
+    /// 自動の確認で見つけた、まだ人が見ていない新しい版。
+    var availableUpdate: AvailableUpdate?
+
+    struct AvailableUpdate {
+        let version: String
+        /// 更新の窓を開く。
+        let show: @MainActor () -> Void
+    }
 }

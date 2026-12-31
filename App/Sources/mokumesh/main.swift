@@ -23,6 +23,9 @@ struct Arguments {
     var renderPath: String?
     var renderSize: PixelSize?
 
+    /// 人が操作していない起動 (本番と計測)。更新を起こさず、更新のための終了も断る。
+    var isUnattended: Bool { configPath != nil || measure != nil }
+
     init(_ arguments: [String]) {
         var iterator = arguments.dropFirst().makeIterator()
         while let argument = iterator.next() {
