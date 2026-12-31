@@ -154,7 +154,7 @@ struct ProjectionTests {
             regions: [Self.region(keystone: Self.keystone)], layers: [Self.wall, mask, Self.box], shown: [0, 1, 2])
     }
 
-    private static let flips = [
+    private nonisolated static let flips = [
         MappingConfig.Flip(horizontal: true), .init(vertical: true), .init(horizontal: true, vertical: true),
     ]
 
