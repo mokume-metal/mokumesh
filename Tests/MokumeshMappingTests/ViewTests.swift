@@ -130,6 +130,56 @@ struct ViewTests {
         #expect(failure(projector.matches(Array(repeating: Self.box[0], count: 6))) == .ambiguous)
     }
 
+    @Test("足りない点の数と、平面から外れていなければならない点の数が分かる")
+    func shortage_tells_what_is_missing() {
+        func shortage(_ points: [Point3]) -> [Int]? {
+            View.shortage(of: Self.projectors[0].matches(points)).map { [$0.count, $0.offPlaneCount] }
+        }
+        // 箱の前の面 (z = 1) の 4 点と、後ろの面の 4 点
+        let front = Self.box.filter { $0.z == 1 }, back = Self.box.filter { $0.z == 0 }
+        #expect(shortage([]) == [6, 2])
+        #expect(shortage(Array(front.prefix(3))) == [3, 2])
+        #expect(shortage(front) == [2, 2])
+        #expect(shortage(front + [back[0]]) == [1, 1])
+        #expect(shortage(front + [back[0], back[1]]) == nil)
+        // 数が足りていても、平面から外れた点が足りない
+        let more = [Point3(x: 0.5, y: 0.5, z: 1), Point3(x: 0.25, y: 0.5, z: 1)]
+        #expect(shortage(front + more) == [2, 2])
+        #expect(shortage(front + more + [back[0]]) == [1, 1])
+        // 1 本の線に並ぶ点は、平面を決めない
+        #expect(shortage((0..<7).map { Point3(x: Double($0), y: 0, z: 0) }) == [2, 2])
+    }
+
+    @Test("言われた数だけ足すと、必ず求まる")
+    func filling_the_shortage_solves_the_view() {
+        let projector = Self.projectors[0]
+        // 箱の頂点を 6 つ選ぶどの組でも、足りないものが無ければ求まり、求まらなければ何が要るかが出る
+        for mask in 0..<256 {
+            let points = projector.matches(Self.box.indices.filter { mask & (1 << $0) != 0 }.map { Self.box[$0] })
+            #expect((View.shortage(of: points) == nil) == (failure(points) == nil))
+        }
+    }
+
+    @Test("点は、同じ頂点なら置き換わり、消して足りなくなっても行列は残る")
+    func points_are_replaced_and_removed() throws {
+        let matches = Self.projectors[0].matches(Array(Self.box.prefix(6)))
+        var view = View(points: [])
+        for (index, match) in matches.enumerated() {
+            #expect(view.matrix == nil)
+            view = view.matching(match.model, to: match.image)
+            #expect(view.points.count == index + 1)
+        }
+        #expect(view == View(points: matches))
+        let moved = view.matching(matches[2].model, to: Point(x: 0.1, y: 0.2))
+        #expect(moved.points.count == 6 && moved.points[2].image == Point(x: 0.1, y: 0.2))
+        #expect(moved.matrix != view.matrix)
+
+        let removed = try #require(view.removing(matches[2].model))
+        #expect(removed.points == matches.filter { $0.model != matches[2].model })
+        #expect(removed.matrix == view.matrix)
+        #expect(View(points: [matches[0]]).removing(matches[0].model) == nil)
+    }
+
     @Test("頂点と像の位置の組を取り違えると、断るか、大きなずれとして残る")
     func swapped_points_do_not_pass_silently() {
         let projector = Self.projectors[0]

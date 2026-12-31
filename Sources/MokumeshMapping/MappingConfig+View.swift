@@ -132,6 +132,54 @@ extension MappingConfig.View {
         return simd_double4x3(rows: restored.map { SIMD4($0.0.x, $0.0.y, $0.0.z, $0.1) * scale })
     }
 
+    // MARK: - 足りない点
+
+    /// 視点を求めるのに、あと要る点。
+    public struct Shortage: Equatable, Sendable {
+        /// あと要る点の数。
+        public var count: Int
+        /// そのうち、いまの点の多くが載っている平面から外れていなければならない点の数。
+        public var offPlaneCount: Int
+
+        public init(count: Int, offPlaneCount: Int) {
+            self.count = count
+            self.offPlaneCount = offPlaneCount
+        }
+    }
+
+    /// あと何点を足せば視点が求まるか。点の数と散らばりが足りているなら `nil`。
+    ///
+    /// 数が 6 つあっても、1 つの平面から外れた点が 2 つに満たないと、行列は 1 つに決まらない。
+    public static func shortage(of points: [Match]) -> Shortage? {
+        let offPlane = max(2 - (points.count - largestCoplanarCount(points.map(\.model.vector))), 0)
+        let count = max(minimumPointCount - points.count, offPlane)
+        return count > 0 ? Shortage(count: count, offPlaneCount: offPlane) : nil
+    }
+
+    /// 1 つの平面に載っている点の数の、いちばん多いもの。平面とみなす厚みは `solve` と同じ。
+    private static func largestCoplanarCount(_ all: [SIMD3<Double>]) -> Int {
+        // 3 点の組をすべて試すので、点が多いときは初めの方だけで見積もる
+        let points = Array(all.prefix(24))
+        let rest = all.count - points.count
+        guard points.count > 3 else { return all.count }
+        let center = points.reduce(.zero, +) / Double(points.count)
+        let spread = (points.reduce(0) { $0 + simd_dot($1 - center, $1 - center) } / Double(points.count)).squareRoot()
+        var largest = 0
+        for i in points.indices {
+            for j in points.indices.dropFirst(i + 1) {
+                for k in points.indices.dropFirst(j + 1) {
+                    let normal = simd_cross(points[j] - points[i], points[k] - points[i])
+                    let length = simd_length(normal)
+                    // 1 本の線に並ぶ 3 点は、平面を決めない
+                    guard length > spread * spread * 1e-3 else { continue }
+                    let count = points.count { abs(simd_dot($0 - points[i], normal)) / length < spread / 200 }
+                    largest = max(largest, count)
+                }
+            }
+        }
+        return largest == 0 ? all.count : largest + rest
+    }
+
     /// 行ごとの積の和 (Aᵀ A)。
     private static func products(of rows: [[Double]]) -> [[Double]] {
         let size = rows[0].count
@@ -160,6 +208,30 @@ extension MappingConfig.View {
         guard let near = depths.min(), let far = depths.max() else { return nil }
         // 箱が台の後ろまで続くなら、台のすぐ前から描く
         return max(near, far * 1e-4)...far
+    }
+}
+
+// MARK: - 点を変える
+
+extension MappingConfig.View {
+    /// モデルの点 `model` を、像の位置 `image` に対応させた視点。既に対応させてあれば位置を変える。
+    ///
+    /// 変えた点から求まらないときは、いまの行列を残す。
+    public func matching(_ model: Point3, to image: Point) -> Self {
+        var points = points
+        if let index = points.firstIndex(where: { $0.model == model }) {
+            points[index].image = image
+        } else {
+            points.append(Match(model: model, image: image))
+        }
+        return Self(points: points, matrix: matrix)
+    }
+
+    /// モデルの点 `model` の対応を外した視点。残りの点から求まらないときは、いまの行列を残す。
+    /// 点も行列も無くなるなら `nil`。
+    public func removing(_ model: Point3) -> Self? {
+        let points = points.filter { $0.model != model }
+        return points.isEmpty && matrix == nil ? nil : Self(points: points, matrix: matrix)
     }
 }
 

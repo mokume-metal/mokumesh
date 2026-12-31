@@ -24,11 +24,14 @@ public final class EditorSession {
     public var selection = Selection() {
         didSet {
             if let stream = Self.stream(of: selection.primary, in: document.config) { lastInputStream = stream }
+            if let region = selectedRegion { lastRegion = region }
         }
     }
     public var paneLayout = PaneLayout()
-    /// 出力の窓に台形補正の 4 隅の目印を出し、ドラッグと矢印キーで動かせるようにする。
-    public var showsKeystoneHandles = false
+    /// 出力の窓に出し、ドラッグと矢印キーで動かせるようにする印。同時に出すのは 1 種類だけ。
+    public internal(set) var handles: OutputHandles?
+    /// モデルに合わせるとき、いま動かす頂点 (モデルの空間)。まだ点に加えていないこともある。
+    public internal(set) var calibrationVertex: Point3?
     /// テスト用の模様を出している出力。
     public private(set) var testPatterns: Set<MappingConfig.OutputID> = []
     /// 出力ごとの、望んだ出し方。
@@ -40,6 +43,8 @@ public final class EditorSession {
     public private(set) var streamSizes: [String: PixelSize] = [:]
     /// 入力のペインが最後に見せた映像。選択が映像から離れても、入力のペインはこれを見せ続ける。
     private var lastInputStream: String?
+    /// 最後に選んだ領域。選択が領域から離れても、モデルに合わせる領域はこれのまま変えない。
+    var lastRegion: MappingConfig.RegionID?
 
     /// 開いておくべき窓が変わったかもしれないときに呼ぶ。
     @ObservationIgnored private var planHandlers: [() -> Void] = []
@@ -194,6 +199,14 @@ public final class EditorSession {
         default: nil
         }
     }
+}
+
+/// 出力の窓に出す印の種類。
+public enum OutputHandles: Hashable, Sendable {
+    /// 台形補正の 4 隅。
+    case keystone
+    /// モデルに合わせる頂点。
+    case calibration
 }
 
 /// 絵の大きさ (画素)。
