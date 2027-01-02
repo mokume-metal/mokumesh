@@ -53,15 +53,13 @@ final class MySketch: Sketch {
 
 [Releases](https://github.com/mokume-metal/mokumesh/releases) から `mokumesh-<版>.dmg` を落として開き、`mokumesh.app` を Applications へドラッグする (macOS 26 以降・Apple Silicon)。
 
-**公証していないので、初回は Gatekeeper に止められる。** 一度開こうとしてから「システム設定 → プライバシーとセキュリティ」の「このまま開く」を押す。または端末で次を打つ。
+更新はアプリの中からできる。操作窓を出しているときは 1 日 1 回新しい版を確かめ、あれば下端に出す。勝手には入れない。アプリのメニューの「更新を確認…」でも確かめられる。**本番 (`--config`) では確かめず、更新の窓も出さない。** 操作窓の側でも、出力を全画面で映している間は知らせず、ほかに mokumesh が動いている間は更新しない (更新は、動いている mokumesh をすべて終わらせるため)。
 
-```bash
-xattr -dr com.apple.quarantine /Applications/mokumesh.app
-```
+> v0.0.1 は公証も更新の仕組みも無い。初回は Gatekeeper に止められるので、一度開こうとしてから「システム設定 → プライバシーとセキュリティ」の「このまま開く」を押す。次の版は手で入れ直す。
 
 .app から開くと操作窓が出る。`--config` などの引数を渡すときは `/Applications/mokumesh.app/Contents/MacOS/mokumesh --config mapping.json` のように中の実行ファイルを呼ぶ。
 
-版を出すのは `v` で始まる tag の push で、[Release のワークフロー](.github/workflows/release.yml)が DMG を組んで Release に添える。手元で同じものを組むには `make dmg VERSION=0.1.0` (出力は `dist/`)。
+版を出すのは `v` で始まる tag の push で、[Release のワークフロー](.github/workflows/release.yml)が DMG を署名・公証し、更新の一覧と一緒に Release に添える (準備と、鍵を失ったときは [docs/release.md](docs/release.md))。手元で組むには `make dmg VERSION=0.1.0` (出力は `dist/`。ad-hoc 署名で、更新は確かめない)。
 
 ## 映す
 

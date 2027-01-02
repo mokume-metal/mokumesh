@@ -9,10 +9,13 @@
 # 既にある Release へ DMG を足す。組む実体は scripts/build-dmg.sh (make dmg) に置き、
 # ここは呼ぶだけを保つ。
 #
-# **公証していない** (scripts/build-dmg.sh の冒頭)。Release のノートに初回の開き方を添える。
+# 配る版は Developer ID で署名して公証し、アプリが読む更新の一覧 (appcast.xml) も添える (#85)。
+# 要る値は environment `release` に置く (作り方と名前は docs/release.md)。欠けていれば、
+# 署名の無い版を黙って出さずに止まる。
 #
 # PR では、組む手順に触れる変更のときだけ DMG を組んで workflow の artifact に置く。
-# 版を出す日になって初めて組めないと気付く状態を作らないため。
+# 版を出す日になって初めて組めないと気付く状態を作らないため。更新の一覧も、その場で作った
+# 使い捨ての鍵で通す。environment の値は渡らない。
 name: Release
 
 on:
@@ -21,6 +24,7 @@ on:
   pull_request:
     paths:
       - scripts/build-dmg.sh
+      - scripts/make-appcast.sh
       - .github/workflows/release.yml
       - Makefile
       - Package.swift
@@ -35,58 +39,129 @@ concurrency:
 
 jobs:
   dmg:
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
-    permissions:
-      contents: write
+    env:
+      VERSION: 0.0.0-pr${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v7
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
-      - name: Decide the version
-        id: version
-        env:
-          EVENT: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = push ]; then
-            echo "version=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=0.0.0-pr$PR_NUMBER" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Build the DMG
-        run: make dmg VERSION=${{ steps.version.outputs.version }}
+        run: make dmg VERSION="$VERSION"
 
       - name: Keep the DMG as an artifact
-        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          name: mokumesh-${{ steps.version.outputs.version }}
-          path: dist/mokumesh-${{ steps.version.outputs.version }}.dmg
+          name: mokumesh-${{ env.VERSION }}
+          path: dist/mokumesh-${{ env.VERSION }}.dmg
           retention-days: 7
 
-      - name: Attach the DMG to the release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          DMG: dist/mokumesh-${{ steps.version.outputs.version }}.dmg
+      # 更新つきの DMG と一覧を、使い捨ての鍵で通す。artifact には置かない
+      - name: Rehearse the appcast
         run: |
           set -euo pipefail
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            notes="$(mktemp)"
-            cat > "$notes" <<'NOTES'
+          tools=App/.build/artifacts/sparkle/Sparkle/bin
+          key="$RUNNER_TEMP/rehearsal-key"
+          "$tools/generate_keys" --account rehearsal >/dev/null
+          "$tools/generate_keys" --account rehearsal -x "$key"
+          SPARKLE_PUBLIC_KEY="$("$tools/generate_keys" --account rehearsal -p)" make dmg VERSION="$VERSION"
+          SPARKLE_PRIVATE_KEY="$(cat "$key")" scripts/make-appcast.sh "$VERSION" README.md
+          cat dist/appcast.xml
+          # 組の違う鍵では、一覧を作らずに止まること
+          if SPARKLE_PRIVATE_KEY="$(openssl rand -base64 32)" scripts/make-appcast.sh "$VERSION"; then
+            echo "組の違う鍵で一覧を作れてしまった" >&2
+            exit 1
+          fi
+
+  release:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Import the signing certificate
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          set -euo pipefail
+          : "${DEVELOPER_ID_P12:?environment release に無い (docs/release.md)}"
+          : "${DEVELOPER_ID_P12_PASSWORD:?environment release に無い (docs/release.md)}"
+          : "${NOTARY_KEY:?environment release に無い (docs/release.md)}"
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 --decode <<<"$DEVELOPER_ID_P12" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$DEVELOPER_ID_P12_PASSWORD" \
+            -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          # codesign は検索の並びにある keychain から名前で引く
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" \
+            | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          : "${identity:?p12 に Developer ID Application の証明書と秘密鍵が無い}"
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+
+      - name: Build, sign and notarize the DMG
+        env:
+          NOTARY_KEY_PATH: ${{ runner.temp }}/notary.p8
+          NOTARY_KEY_ID: ${{ vars.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ vars.NOTARY_ISSUER_ID }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          : "${NOTARY_KEY_ID:?environment release に無い (docs/release.md)}"
+          : "${NOTARY_ISSUER_ID:?environment release に無い (docs/release.md)}"
+          : "${SPARKLE_PUBLIC_KEY:?environment release に無い (docs/release.md)}"
+          make dmg VERSION="${TAG#v}"
+
+      # 下書きのうちに DMG と一覧を揃えてから公開する。公開してから足すと、その間アプリは一覧を読めない
+      - name: Publish the release
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          changes="$RUNNER_TEMP/changes.md"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$changes"
+          assets=("dist/mokumesh-$version.dmg")
+          flags=()
+          if [[ "$version" == *-* ]]; then
+            # 試用版は latest にならず、CFBundleVersion も正式版と同じになるので、更新の対象にしない
+            flags=(--prerelease)
+          else
+            scripts/make-appcast.sh "$version" "$changes"
+            assets+=(dist/appcast.xml)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            exit 0
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            cat <<'NOTES'
           ## 入れる
 
           `mokumesh-*.dmg` を開き、`mokumesh.app` を Applications へドラッグする。macOS 26 以降・Apple Silicon。
+          次の版からは、アプリの「更新を確認…」で入れられる。
 
-          **公証していないので、初回は Gatekeeper に止められる。** 一度開こうとしてから
-          「システム設定 → プライバシーとセキュリティ」の「このまま開く」を押す。
-          または端末で `xattr -dr com.apple.quarantine /Applications/mokumesh.app` を打つ。
           NOTES
-            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" --generate-notes
-          fi
-          gh release upload "$TAG" "$DMG" --clobber
+            cat "$changes"
+          } > "$notes"
+          gh release create "$TAG" "${assets[@]}" --verify-tag --draft --title "$TAG" --notes-file "$notes" ${flags[@]+"${flags[@]}"}
+          gh release edit "$TAG" --draft=false

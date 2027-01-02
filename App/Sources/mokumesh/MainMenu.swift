@@ -15,6 +15,8 @@ enum MainMenu {
     static func make() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(submenu("mokumesh", [
+            item("更新を確認…", #selector(AppDelegate.checkForUpdates(_:)), ""),
+            .separator(),
             item("mokumesh を隠す", #selector(NSApplication.hide(_:)), "h"),
             .separator(),
             item("mokumesh を終了", #selector(NSApplication.terminate(_:)), "q"),

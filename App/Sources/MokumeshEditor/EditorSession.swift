@@ -127,6 +127,11 @@ public final class EditorSession {
         policy.plan(config: document.config, modes: modes, displays: displays)
     }
 
+    /// 出力のどれかを、表示装置に全画面で映しているか。
+    public var isProjecting: Bool {
+        windowPlan.values.contains { if case .fullscreen = $0 { true } else { false } }
+    }
+
     /// 全画面を望んだのに表示装置が見つからない出力。
     public var missingDisplays: [MappingConfig.Output] {
         policy.missingDisplays(config: document.config, modes: modes, displays: displays)
