@@ -15,7 +15,7 @@ final class Updater: NSObject {
     private var controller: SPUStandardUpdaterController?
 
     /// 更新に要る値が `Info.plist` に無ければ `nil`。公開鍵を入れるのは Release の組み立てだけなので、
-    /// `swift run` や手元の `make dmg` では起きない (`scripts/build-dmg.sh`)。
+    /// `swift run` や手元の `make dmg` では起きない (`scripts/build-app.sh`)。
     init?(context: AppContext, info: [String: Any] = Bundle.main.infoDictionary ?? [:]) {
         guard Self.isConfigured(info) else { return nil }
         self.context = context

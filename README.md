@@ -51,7 +51,7 @@ final class MySketch: Sketch {
 
 ## 入れる
 
-[Releases](https://github.com/mokume-metal/mokumesh/releases) から `mokumesh-<版>.dmg` を落として開き、`mokumesh.app` を Applications へドラッグする (macOS 26 以降・Apple Silicon)。
+[mokumesh.dmg](https://github.com/mokume-metal/mokumesh/releases/latest/download/mokumesh.dmg) を落として開き、`mokumesh` を「アプリケーション」へドラッグする (macOS 26 以降・Apple Silicon)。
 
 更新はアプリの中からできる。操作窓を出しているときは 1 日 1 回新しい版を確かめ、あれば下端に出す。勝手には入れない。アプリのメニューの「更新を確認…」でも確かめられる。**本番 (`--config`) では確かめず、更新の窓も出さない。** 操作窓の側でも、出力を全画面で映している間は知らせず、ほかに mokumesh が動いている間は更新しない (更新は、動いている mokumesh をすべて終わらせるため)。
 
@@ -59,7 +59,7 @@ final class MySketch: Sketch {
 
 .app から開くと操作窓が出る。`--config` などの引数を渡すときは `/Applications/mokumesh.app/Contents/MacOS/mokumesh --config mapping.json` のように中の実行ファイルを呼ぶ。
 
-版を出すのは `v` で始まる tag の push で、[Release のワークフロー](.github/workflows/release.yml)が DMG を署名・公証し、更新の一覧と一緒に Release に添える (準備と、鍵を失ったときは [docs/release.md](docs/release.md))。手元で組むには `make dmg VERSION=0.1.0` (出力は `dist/`。ad-hoc 署名で、更新は確かめない)。
+版は [Release のワークフロー](.github/workflows/release.yml)が週 1 回、前の版からの変更をまとめて出す (待てないときの出し方・鍵の準備は [docs/release.md](docs/release.md))。手元で組むには `make dmg VERSION=0.1.0` (出力は `dist/`。Python 3.11 以上が要る。ad-hoc 署名で、更新は確かめない)。
 
 ## 映す
 
