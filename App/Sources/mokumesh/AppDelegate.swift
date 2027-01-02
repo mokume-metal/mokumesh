@@ -28,7 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        var config = MappingConfig()
+        // 計測は設定で決めた出力だけを測るので、何も置かない
+        var config = arguments.measure == nil ? MappingConfig.newDocument() : MappingConfig()
         var configURL: URL?
         if let path = arguments.configPath {
             let url = URL(fileURLWithPath: path)
@@ -124,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func newDocument(_ sender: Any?) {
         guard let context, confirmDiscardingChanges(context, action: "新しくする") else { return }
-        context.document.replace(with: MappingConfig(channel: context.document.config.channel), fileURL: nil)
+        context.document.replace(with: .newDocument(channel: context.document.config.channel), fileURL: nil)
         context.session.finishCalibration()
         context.status.message = nil
         workspace?.refreshTitle()

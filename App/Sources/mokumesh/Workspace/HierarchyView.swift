@@ -21,8 +21,9 @@ struct HierarchyView: View {
         let config = session.document.config
         List(selection: Binding(get: { session.selection.items }, set: { session.selection.set($0) })) {
             Section("入力") {
-                if session.inputItems.isEmpty {
+                if session.availableStreams.isEmpty {
                     Text("届いている映像なし").font(.callout).foregroundStyle(.tertiary)
+                        .help("送り手 (mokume のスケッチや Syphon の送り手) を起こすと、ここに並びます")
                 }
                 ForEach(session.inputItems) { item in
                     inputRow(item).tag(ItemID.input(item.name))
@@ -56,12 +57,12 @@ struct HierarchyView: View {
 
     private func inputRow(_ item: EditorSession.InputItem) -> some View {
         Label {
-            Text(item.name).lineLimit(1).truncationMode(.middle)
+            Text(item.title).lineLimit(1).truncationMode(.middle)
         } icon: {
-            Image(systemName: item.isAvailable ? "film" : "film.fill").symbolRenderingMode(.hierarchical)
+            Image(systemName: Self.symbol(item)).symbolRenderingMode(.hierarchical)
         }
         .foregroundStyle(item.isAvailable ? .primary : .secondary)
-        .help(item.isAvailable ? item.name : "\(item.name) (届いていない)")
+        .help(item.isAvailable ? item.title : "\(item.title) (届いていない)")
     }
 
     @ViewBuilder
@@ -90,7 +91,7 @@ struct HierarchyView: View {
             } else {
                 Text(layer.name).lineLimit(1)
                 if let stream = layer.surface?.stream {
-                    Text(stream).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(TestPattern.title(ofStream: stream)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }
             Spacer(minLength: 4)
@@ -154,6 +155,11 @@ struct HierarchyView: View {
             Button("面を足す") { session.addSurface() }
             Button("マスクを足す") { session.addMask() }
         }
+    }
+
+    private static func symbol(_ item: EditorSession.InputItem) -> String {
+        if item.name == TestPattern.surfaceStream { return "checkerboard.rectangle" }
+        return item.isAvailable ? "film" : "film.fill"
     }
 
     /// 層の記号。マスクは覆う側で変える (外側を覆う = 窓・内側を覆う = 塗り)。

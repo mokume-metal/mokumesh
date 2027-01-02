@@ -9,6 +9,7 @@ public struct RenderScene: Equatable, Sendable {
     public var regions: [MappingConfig.Region]
     public var layers: [MappingConfig.Layer]
     /// 層が使う、テスト用の模様の映像 (映像の名前 → 中身)。描く側が絵を作って映像に混ぜる。
+    /// 面に貼った模様は、層から求めて必ず入れる。
     public var patterns: [String: TestPattern.Spec]
     /// 台の重なりをブレンドするか。
     public var isBlended: Bool
@@ -19,7 +20,7 @@ public struct RenderScene: Equatable, Sendable {
     ) {
         self.regions = regions
         self.layers = layers
-        self.patterns = patterns
+        self.patterns = patterns.merging(TestPattern.used(by: layers)) { given, _ in given }
         self.isBlended = isBlended
     }
 }

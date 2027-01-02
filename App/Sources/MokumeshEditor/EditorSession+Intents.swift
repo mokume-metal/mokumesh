@@ -16,7 +16,7 @@ extension EditorSession {
     public func addSurface() -> MappingConfig.LayerID? {
         let config = document.config
         let surface = MappingConfig.Surface(
-            name: config.unusedLayerName("面"), stream: inputStream ?? "main", covering: config.stageExtent)
+            name: config.unusedLayerName("面"), stream: streamForNewSurface, covering: config.stageExtent)
         let index = HierarchyOrder.insertionIndex(in: config, above: selection.layers)
         guard document.perform("面を足す", { $0.insertLayer(.surface(surface), at: index) }) else { return nil }
         selection.select(.layer(surface.id))
@@ -45,7 +45,7 @@ extension EditorSession {
     public func addModel(at url: URL) -> MappingConfig.LayerID? {
         let config = document.config
         let surface = MappingConfig.Surface(
-            name: url.deletingPathExtension().lastPathComponent, stream: inputStream ?? "main",
+            name: url.deletingPathExtension().lastPathComponent, stream: streamForNewSurface,
             shape: .model(path: url.path))
         let index = HierarchyOrder.insertionIndex(in: config, above: selection.layers)
         guard document.perform("モデルを足す", { $0.insertLayer(.surface(surface), at: index) }) else { return nil }
@@ -201,7 +201,7 @@ extension EditorSession {
         }
         var added: MappingConfig.OutputID?
         let surfaceName = config.unusedLayerName("面")
-        let stream = inputStream ?? "main"
+        let stream = streamForNewSurface
         document.perform("出力を足す") {
             added = $0.appendOutput(
                 display: reference, regionName: reference.name, size: size, stream: stream, surfaceName: surfaceName)

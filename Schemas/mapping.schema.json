@@ -45,7 +45,7 @@
         "stream": {
           "type": "string",
           "minLength": 1,
-          "description": "The name of the stream this surface shows."
+          "description": "The name of the stream this surface shows. Names beginning with \"testpattern:\" belong to mokumesh; \"testpattern:grid\" is its built-in test pattern, which needs no sender."
         },
         "visible": { "type": "boolean" },
         "input": {

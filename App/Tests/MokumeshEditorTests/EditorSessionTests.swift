@@ -158,7 +158,7 @@ struct EditorSessionTests {
         #expect(session.wantedStreams == ["main"])
     }
 
-    @Test("面が使うのに届いていない映像も、入力の節に後ろから並ぶ")
+    @Test("面が使うのに届いていない映像も、届いている映像の後ろに並ぶ")
     func input_items_include_missing_streams() {
         let (document, _) = testDocument(["a"])
         let session = EditorSession(document: document)
@@ -167,6 +167,7 @@ struct EditorSessionTests {
             session.inputItems == [
                 .init(name: "syphon:App/x", isAvailable: true, isUsed: false),
                 .init(name: "main", isAvailable: false, isUsed: true),
+                .init(name: TestPattern.surfaceStream, isAvailable: true, isUsed: false),
             ])
     }
 
