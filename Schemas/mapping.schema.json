@@ -26,9 +26,40 @@
     "outputs": {
       "type": "array",
       "items": { "$ref": "#/$defs/output" }
+    },
+    "sources": {
+      "type": "array",
+      "description": "Which running mokume sketch each stream stands for (ADR-0004 decision 4). One entry per stream name; surfaces refer to it by that name only. Optional: streams that do not come from mokume's own list (Syphon, the dedicated link) have no entry.",
+      "items": { "$ref": "#/$defs/source" }
     }
   },
   "$defs": {
+    "source": {
+      "type": "object",
+      "required": ["stream", "sketch", "window"],
+      "additionalProperties": false,
+      "description": "A stream that shows a running mokume sketch. mokumesh connects on its own only when the sketch's name, window and place all match exactly one running sketch.",
+      "properties": {
+        "stream": {
+          "type": "string",
+          "pattern": "^mokume:.+/.+$",
+          "description": "The stream name surfaces use: mokume:<sketch>/<window>, with a trailing number when another sketch of the same name is in the same file. Unique among all sources."
+        },
+        "sketch": { "type": "string", "minLength": 1, "description": "The sketch's executable name, as mokume lists it." },
+        "window": { "type": "string", "minLength": 1, "description": "The sketch's window, as mokume lists it. Today always main." },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The sketch's package folder, relative to this file's folder (or absolute). Used for a sketch run from its package."
+        },
+        "bundleIdentifier": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The bundle identifier, for a sketch shipped as an .app."
+        }
+      },
+      "oneOf": [{ "required": ["folder"] }, { "required": ["bundleIdentifier"] }]
+    },
     "surface": {
       "type": "object",
       "required": ["kind", "name", "stream", "visible", "input", "shape"],

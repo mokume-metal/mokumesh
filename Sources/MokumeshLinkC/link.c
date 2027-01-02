@@ -143,3 +143,80 @@ kern_return_t mokumesh_receive(
     *outPayload = received.message.payload;
     return KERN_SUCCESS;
 }
+
+typedef struct {
+    mach_msg_header_t header;
+    mach_msg_body_t body;
+    mach_msg_port_descriptor_t ports[MOKUMESH_SKETCH_PORT_COUNT];
+    uint8_t data[MOKUMESH_SKETCH_DATA_LENGTH];
+} MokumeshSketchRequest;
+
+kern_return_t mokumesh_sketch_send(
+    mach_port_t destination, int32_t kind, const void *data, uint32_t dataLength,
+    const mach_port_t *ports, const mach_msg_type_name_t *dispositions, uint32_t portCount) {
+    // 中身は記述子のすぐ後ろに続く。記述子の数で位置が変わるので、詰めて並べる
+    MokumeshSketchRequest message;
+    memset(&message, 0, sizeof message);
+    kern_return_t kr = KERN_INVALID_ARGUMENT;
+    if (portCount <= MOKUMESH_SKETCH_PORT_COUNT && dataLength <= MOKUMESH_SKETCH_DATA_LENGTH) {
+        uint8_t *cursor = (uint8_t *)&message + sizeof message.header;
+        if (portCount > 0) {
+            message.body.msgh_descriptor_count = portCount;
+            for (uint32_t index = 0; index < portCount; index++) {
+                message.ports[index].name = ports[index];
+                message.ports[index].disposition = dispositions[index];
+                message.ports[index].type = MACH_MSG_PORT_DESCRIPTOR;
+            }
+            cursor += sizeof message.body + sizeof(mach_msg_port_descriptor_t) * portCount;
+        }
+        if (dataLength > 0) memcpy(cursor, data, dataLength);
+        cursor += (dataLength + 3) & ~3u;
+        message.header.msgh_bits =
+            MACH_MSGH_BITS_SET(MACH_MSG_TYPE_COPY_SEND, 0, 0, portCount > 0 ? MACH_MSGH_BITS_COMPLEX : 0);
+        message.header.msgh_size = (mach_msg_size_t)(cursor - (uint8_t *)&message);
+        message.header.msgh_remote_port = destination;
+        message.header.msgh_id = kind;
+        kr = mach_msg(
+            &message.header, MACH_SEND_MSG | MACH_SEND_TIMEOUT, message.header.msgh_size, 0,
+            MACH_PORT_NULL, 0, MACH_PORT_NULL);
+    }
+    if (kr != KERN_SUCCESS) {
+        for (uint32_t index = 0; index < portCount; index++) {
+            if (ports[index] != MACH_PORT_NULL && dispositions[index] == MACH_MSG_TYPE_MOVE_SEND) {
+                mach_port_deallocate(mach_task_self(), ports[index]);
+            }
+        }
+    }
+    return kr;
+}
+
+kern_return_t mokumesh_sketch_receive(
+    mach_port_t port, int32_t *outKind, void *outData, uint32_t *outDataLength, mach_port_t *outDeadName,
+    int wait, mach_msg_timeout_t timeoutMs) {
+    union {
+        mach_msg_header_t header;
+        mach_dead_name_notification_t notification;
+        uint8_t bytes[sizeof(mach_msg_header_t) + MOKUMESH_SKETCH_DATA_LENGTH + sizeof(mach_msg_max_trailer_t)];
+    } received;
+    memset(&received, 0, sizeof received);
+    *outDataLength = 0;
+    *outDeadName = MACH_PORT_NULL;
+    mach_msg_option_t options = MACH_RCV_MSG;
+    if (!wait) options |= MACH_RCV_TIMEOUT;
+    kern_return_t kr =
+        mach_msg(&received.header, options, 0, sizeof received, port, timeoutMs, MACH_PORT_NULL);
+    if (kr != KERN_SUCCESS) return kr;
+    *outKind = received.header.msgh_id;
+    if (received.header.msgh_id == MACH_NOTIFY_DEAD_NAME) {
+        *outDeadName = received.notification.not_port;
+        return KERN_SUCCESS;
+    }
+    uint32_t length = received.header.msgh_size - (uint32_t)sizeof(mach_msg_header_t);
+    if ((received.header.msgh_bits & MACH_MSGH_BITS_COMPLEX) || length > MOKUMESH_SKETCH_DATA_LENGTH) {
+        mach_msg_destroy(&received.header);
+        return MACH_RCV_INVALID_DATA;
+    }
+    memcpy(outData, received.bytes + sizeof(mach_msg_header_t), length);
+    *outDataLength = length;
+    return KERN_SUCCESS;
+}
