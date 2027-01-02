@@ -460,6 +460,61 @@ struct ProjectionTests {
         #expect(pixel[0] < 100 && pixel[1] > 200 && pixel[2] > 200, "円の色が違う: \(pixel)")
     }
 
+    @Test("選んだ面は白一色に光り、上の面とマスクに覆われた所と、隠した面は光らない")
+    func highlighted_surface_is_white_only_where_it_shows() throws {
+        let renderer = try #require(Renderer())
+        let placement = Self.placement
+        func surface(_ name: String, x: Double, width: Double) -> MappingConfig.Layer {
+            .surface(
+                .init(
+                    id: .init(name), name: name, stream: TestPattern.surfaceStream,
+                    covering: .init(x: x, y: 0, width: width, height: 1080)))
+        }
+        // 左から: 光る・上の面に覆われる・マスクに覆われる・面の外
+        let mask = MappingConfig.Mask(
+            id: .init("mask"), name: "mask", inverted: true,
+            points: Self.quad([(960, -10), (1440, -10), (1440, 1090), (960, 1090)]))
+        let config = MappingConfig(
+            layers: [surface("lit", x: 0, width: 1440), surface("over", x: 480, width: 480), .mask(mask)],
+            outputs: [
+                .init(
+                    display: .init(name: "PJ", id: 0),
+                    regions: [.init(id: .init("a"), name: "a", placement: placement)])
+            ])
+        let session = EditorSession(document: EditorDocument(config: config))
+        session.selection.select(.layer(.init("lit")))
+        session.highlightsSelection = true
+
+        let textures = TestPatternTextures(device: renderer.device)
+        /// 横に 4 等分した所ごとの、白い画素の割合。
+        func whites() throws -> [Double] {
+            let output = try #require(session.document.config.outputs.first)
+            let content = session.content(for: output)
+            let image = try #require(
+                renderer.image(
+                    regions: output.regions, layers: content.layers, frames: textures.frames(for: content.patterns),
+                    width: Self.size.width, height: Self.size.height))
+            let quarter = Self.size.width / 4
+            return (0..<4).map { part in
+                var count = 0
+                // 継ぎ目の画素は数えない
+                for row in 0..<Self.size.height {
+                    for column in (part * quarter + 2)..<((part + 1) * quarter - 2) {
+                        let offset = (row * Self.size.width + column) * 4
+                        if image.bytes[offset..<(offset + 3)].allSatisfy({ $0 >= 254 }) { count += 1 }
+                    }
+                }
+                return Double(count) / Double(Self.size.height * (quarter - 4))
+            }
+        }
+        let lit = try whites()
+        #expect(lit[0] == 1)
+        #expect(lit[1] < 0.2)
+        #expect(lit[2] == 0 && lit[3] == 0)
+        session.setVisible(false, for: .init("lit"))
+        #expect(try whites()[0] == 0)
+    }
+
     @Test("モデルの例も書き出せ、2 台とも箱が映る")
     func model_example_is_exported() throws {
         let config = try MappingConfig.load(from: Self.examples.appendingPathComponent("model.json"))

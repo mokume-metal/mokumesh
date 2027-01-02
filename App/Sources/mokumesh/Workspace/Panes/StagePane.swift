@@ -13,6 +13,9 @@ import SwiftUI
 ///
 /// 階層の「入力」の映像を落とすと、落とした所にその映像の面ができる。
 ///
+/// ピンチ・マウスのホイール・⌘ を押しながらのスクロールで、ポインタの位置を中心に拡大し、
+/// トラックパッドのスクロールで動かす (表示メニューにも同じ操作がある)。
+///
 /// 矢印キーは掴んだ隅・頂点 (無ければ全体) を 1 画素、shift で 10 画素動かす。
 struct StagePane: View {
     let context: AppContext
@@ -58,6 +61,9 @@ struct StagePane: View {
         }
         .tapping { viewPoint, viewport in tap(at: viewPoint, viewport) }
         .dragging(layerDrag)
+        // 出力が無いと面の外形が見せる範囲になるので、面を動かす間は写しを保つ
+        .freezingModelWhileDragging()
+        .zooming({ [session = session] in session.stageZoom }) { [session = session] in session.stageZoom = $0 }
         .droppingStream { [session = session] stream, point in
             session.addSurface(showing: stream, at: point) != nil
         }

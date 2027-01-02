@@ -27,6 +27,8 @@ struct PaneCanvas<Overlay: View>: View {
     /// ドラッグの間はモデルの範囲を始まりのまま保つか。
     private var freezesModel = false
     private var tapInView: ((_ viewPoint: Point, _ viewport: Viewport) -> Void)?
+    private var zoom: (() -> PaneZoom)?
+    private var onZoom: ((PaneZoom) -> Void)?
     private var dropStream: ((_ stream: String, _ point: Point) -> Bool)?
     /// 「入力」の節の映像が、ペインの上に引かれて来ているか。
     @State private var isDropTarget = false
@@ -78,6 +80,18 @@ struct PaneCanvas<Overlay: View>: View {
         return copy
     }
 
+    /// スクロールとピンチで拡大・移動できるようにする。
+    ///
+    /// - Parameters:
+    ///   - zoom: いまの拡大。`model` と同じく、描くたびに呼ぶ
+    ///   - onChange: 操作で変わった拡大
+    func zooming(_ zoom: @escaping () -> PaneZoom, onChange: @escaping (PaneZoom) -> Void) -> Self {
+        var copy = self
+        copy.zoom = zoom
+        copy.onZoom = onChange
+        return copy
+    }
+
     /// 「入力」の節の映像が落とされたのを、落ちた点 (モデルの空間) と受ける。使わなければ `false` を返す。
     func droppingStream(_ handler: @escaping (_ stream: String, _ point: Point) -> Bool) -> Self {
         var copy = self
@@ -89,16 +103,24 @@ struct PaneCanvas<Overlay: View>: View {
         GeometryReader { geometry in
             let viewport = viewport(geometry.size)
             ZStack(alignment: .topLeading) {
-                MetalCanvas(hub: hub) { size in scene(self.viewport(size)) }
+                MetalCanvas(hub: hub, onZoom: onZoom == nil ? nil : { change($0, geometry.size) }) { size in
+                    scene(self.viewport(size))
+                }
                 overlay(viewport).allowsHitTesting(false)
             }
+            // 拡大した目印を、隣のペインへはみ出させない
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .clipped()
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 3)
                     .onChanged { value in
                         guard let drag else { return }
                         if grabbed == nil {
-                            if freezesModel { frozen.model = model() }
+                            if freezesModel {
+                                frozen.model = model()
+                                frozen.zoom = zoom?()
+                            }
                             let start = Point(x: value.startLocation.x, y: value.startLocation.y)
                             grabbed = drag.began(start, viewport, NSEvent.modifierFlags.contains(.option))
                         }
@@ -110,6 +132,7 @@ struct PaneCanvas<Overlay: View>: View {
                         if grabbed == true { drag?.ended() }
                         grabbed = nil
                         frozen.model = nil
+                        frozen.zoom = nil
                     },
                 isEnabled: drag != nil
             )
@@ -145,14 +168,27 @@ struct PaneCanvas<Overlay: View>: View {
     }
 
     private func viewport(_ size: CGSize) -> Viewport {
-        Viewport(model: frozen.model ?? model(), viewWidth: size.width, viewHeight: size.height, inset: inset)
+        Viewport(
+            model: frozen.model ?? model(), viewWidth: size.width, viewHeight: size.height, inset: inset,
+            zoom: frozen.zoom ?? zoom?() ?? .init())
+    }
+
+    /// スクロールとピンチを、いまの写しに当てる。形を動かしている途中では受けない (差分の写しが変わるため)。
+    private func change(_ gesture: PaneZoomGesture, _ size: CGSize) {
+        guard let onZoom, grabbed != true else { return }
+        let viewport = viewport(size)
+        switch gesture {
+        case .zoom(let factor, let point): onZoom(viewport.zoomed(by: factor, at: point))
+        case .pan(let delta): onZoom(viewport.panned(by: delta))
+        }
     }
 }
 
-/// ドラッグの間に保つモデルの範囲。描き直しをまたぎ、Metal の描く閉包からも同じ値を読む。
+/// ドラッグの間に保つモデルの範囲と拡大。描き直しをまたぎ、Metal の描く閉包からも同じ値を読む。
 @Observable
 final class FrozenModel {
     var model: MappingConfig.Rect?
+    var zoom: PaneZoom?
 }
 
 /// ペインのドラッグの口。
@@ -182,9 +218,19 @@ final class QuadGrab {
 
 /// 目印を描く道具。
 enum PaneDrawing {
-    /// モデルの点を結んだ閉じた線。
+    /// モデルの点を結んだ閉じた線。拡大してペインからはみ出す所は描かない。
     static func polygon(_ points: [Point], _ viewport: Viewport) -> Path {
         Path { path in
+            guard viewport.zoom.isWhole else {
+                for index in points.indices {
+                    let next = points[(index + 1) % points.count]
+                    guard let segment = viewport.visibleSegment(from: points[index], to: next) else { continue }
+                    let start = CGPoint(x: segment.start.x, y: segment.start.y)
+                    if path.currentPoint != start { path.move(to: start) }
+                    path.addLine(to: CGPoint(x: segment.end.x, y: segment.end.y))
+                }
+                return
+            }
             let view = points.map { viewport.toView($0) }
             guard let first = view.first else { return }
             path.move(to: CGPoint(x: first.x, y: first.y))

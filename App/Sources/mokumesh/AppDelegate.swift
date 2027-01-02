@@ -128,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func newDocument(_ sender: Any?) {
         guard let context, confirmDiscardingChanges(context, action: "新しくする") else { return }
         context.document.replace(with: .newDocument(channel: context.document.config.channel), fileURL: nil)
+        context.session.stageZoom = .init()
         context.session.finishCalibration()
         context.status.message = nil
         workspace?.refreshTitle()
@@ -140,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try context.document.load(from: url)
+            context.session.stageZoom = .init()
             context.session.finishCalibration()
             context.status.message = "読み込んだ: \(url.lastPathComponent)"
         } catch {
