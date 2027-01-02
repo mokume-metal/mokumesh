@@ -27,6 +27,9 @@ struct PaneCanvas<Overlay: View>: View {
     /// ドラッグの間はモデルの範囲を始まりのまま保つか。
     private var freezesModel = false
     private var tapInView: ((_ viewPoint: Point, _ viewport: Viewport) -> Void)?
+    private var dropStream: ((_ stream: String, _ point: Point) -> Bool)?
+    /// 「入力」の節の映像が、ペインの上に引かれて来ているか。
+    @State private var isDropTarget = false
     /// ドラッグの途中か (`nil` は始まる前、`false` は何も掴めなかったドラッグ)。
     @State private var grabbed: Bool?
     /// ドラッグの間に保っているモデルの範囲。
@@ -75,6 +78,13 @@ struct PaneCanvas<Overlay: View>: View {
         return copy
     }
 
+    /// 「入力」の節の映像が落とされたのを、落ちた点 (モデルの空間) と受ける。使わなければ `false` を返す。
+    func droppingStream(_ handler: @escaping (_ stream: String, _ point: Point) -> Bool) -> Self {
+        var copy = self
+        copy.dropStream = handler
+        return copy
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let viewport = viewport(geometry.size)
@@ -117,6 +127,19 @@ struct PaneCanvas<Overlay: View>: View {
                 }
                 guard let onTap, let point = viewport.toModel(Point(x: location.x, y: location.y)) else { return }
                 onTap(point)
+            }
+            .overlay {
+                if isDropTarget {
+                    Rectangle().strokeBorder(PaneDrawing.selected, lineWidth: 3).allowsHitTesting(false)
+                }
+            }
+            .dropDestination(for: String.self) { streams, location in
+                guard let dropStream, let stream = streams.first,
+                    let point = viewport.toModel(Point(x: location.x, y: location.y))
+                else { return false }
+                return dropStream(stream, point)
+            } isTargeted: {
+                isDropTarget = $0 && dropStream != nil
             }
         }
     }

@@ -56,12 +56,22 @@ struct HierarchyView: View {
     // MARK: - 行
 
     private func inputRow(_ item: EditorSession.InputItem) -> some View {
-        Label {
+        HStack(spacing: 8) {
+            if item.isAvailable, item.name != TestPattern.surfaceStream {
+                InputThumbnail(context: context, stream: item.name)
+            } else {
+                // 模様は縮めると線が消えるので、絵でなく記号で示す
+                Image(systemName: item.isAvailable ? "checkerboard.rectangle" : "film.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(item.isAvailable ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .frame(width: InputThumbnail.size.width)
+            }
             Text(item.title).lineLimit(1).truncationMode(.middle)
-        } icon: {
-            Image(systemName: Self.symbol(item)).symbolRenderingMode(.hierarchical)
+            Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
         .foregroundStyle(item.isAvailable ? .primary : .secondary)
+        .draggable(item.name)
         .help(item.isAvailable ? item.title : "\(item.title) (届いていない)")
     }
 
@@ -151,15 +161,15 @@ struct HierarchyView: View {
                 session.deleteSelection()
             }
         }
+        if items.count == 1, case .input(let stream) = items.first {
+            Button("この映像の面を足す") { session.addSurface(showing: stream) }
+            Button("選んだ面に映す") { session.showOnSelectedSurfaces(stream) }
+                .disabled(session.selectedSurfaces.isEmpty)
+        }
         if items.isEmpty {
             Button("面を足す") { session.addSurface() }
             Button("マスクを足す") { session.addMask() }
         }
-    }
-
-    private static func symbol(_ item: EditorSession.InputItem) -> String {
-        if item.name == TestPattern.surfaceStream { return "checkerboard.rectangle" }
-        return item.isAvailable ? "film" : "film.fill"
     }
 
     /// 層の記号。マスクは覆う側で変える (外側を覆う = 窓・内側を覆う = 塗り)。
@@ -182,6 +192,32 @@ struct HierarchyView: View {
         guard let id = renaming else { return }
         renaming = nil
         session.renameLayer(id, to: draftName)
+    }
+}
+
+/// 「入力」の行に出す、映像の小さな絵。
+private struct InputThumbnail: View {
+    let context: AppContext
+    let stream: String
+    /// 大きさ (point)。映像の縦横比はこの中に収める。
+    static let size = CGSize(width: 40, height: 24)
+
+    var body: some View {
+        let session = context.session
+        let stream = stream
+        // 一覧の小さな絵なので、動きが分かるだけの回数にとどめる
+        MetalCanvas(hub: context.hub, frameRate: 15) { size in
+            PaneScenes.input(
+                stream: stream,
+                viewport: Viewport(
+                    model: PaneScenes.inputModel(pixelSize: session.streamSizes[stream]), viewWidth: size.width,
+                    viewHeight: size.height))
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .clipShape(.rect(cornerRadius: 3))
+        // 行を掴んで引けるよう、絵の上の操作も行に渡す
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

@@ -44,6 +44,8 @@ public final class EditorSession {
         TestPattern.surfaceStream: PixelSize(
             width: Double(TestPattern.surfaceSpec.width), height: Double(TestPattern.surfaceSpec.height))
     ]
+    /// 届いている映像を、面が使わないものも含めて「入力」の節に絵で見せるか。操作窓を出すときに入れる。
+    public var previewsInputs = false
     /// 入力のペインが最後に見せた映像。選択が映像から離れても、入力のペインはこれを見せ続ける。
     private var lastInputStream: String?
     /// 最後に選んだ領域。選択が領域から離れても、モデルに合わせる領域はこれのまま変えない。
@@ -203,10 +205,12 @@ public final class EditorSession {
         return availableStreams.first ?? TestPattern.surfaceStream
     }
 
-    /// 取り込む映像。見せている面が使う映像と、入力のペインが見せる映像。
+    /// 取り込む映像。見せている面が使う映像と、入力のペインが見せる映像。「入力」の節に絵を見せていれば、
+    /// 届いている映像のすべて。
     public var wantedStreams: Set<String> {
         var streams = Set(document.config.layers.compactMap { $0.surface.flatMap { $0.visible ? $0.stream : nil } })
         streams.insert(inputStream)
+        if previewsInputs { streams.formUnion(availableStreams) }
         // 模様は送り手から届かない
         streams.remove(TestPattern.surfaceStream)
         return streams

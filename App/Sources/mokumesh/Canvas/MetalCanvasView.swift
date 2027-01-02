@@ -12,13 +12,16 @@ import QuartzCore
 @MainActor
 final class MetalCanvasView: MetalLayerView {
     private let hub: FrameHub
+    private let frameRate: Float?
     private var displayLink: CADisplayLink?
 
     /// 描く中身。描く直前に、いまの大きさ (point) で呼ぶ。
     var scene: (CGSize) -> RenderScene? = { _ in nil }
 
-    init(hub: FrameHub) {
+    /// - Parameter frameRate: 1 秒に描く回数の上限。`nil` なら表示装置の更新ごとに描く。
+    init(hub: FrameHub, frameRate: Float? = nil) {
         self.hub = hub
+        self.frameRate = frameRate
         super.init(renderer: hub.renderer)
     }
 
@@ -34,6 +37,9 @@ final class MetalCanvasView: MetalLayerView {
         hub.placePane(self, on: window.screen)
         guard displayLink == nil else { return }
         let link = displayLink(target: self, selector: #selector(tick(_:)))
+        if let frameRate {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 1, maximum: frameRate, preferred: frameRate)
+        }
         link.add(to: .main, forMode: .common)
         displayLink = link
     }

@@ -104,6 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 FileHandle.standardError.write(Data("見つからない表示装置: \(missing.joined(separator: ", "))\n".utf8))
             }
         } else {
+            // 計測では、測る映像のほかを取り込んで負荷を足さない
+            session.previewsInputs = arguments.measure == nil
             let workspace = WorkspaceWindowController(context: context)
             self.workspace = workspace
             workspace.showWindow(nil)

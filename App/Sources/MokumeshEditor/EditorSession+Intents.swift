@@ -23,6 +23,43 @@ extension EditorSession {
         return surface.id
     }
 
+    /// 「入力」の節の映像を、ステージの点 `center` を中心に置いた面として一番上に足し、選ぶ。
+    ///
+    /// 面は映像の縦横比にする。大きさは映像の画素数で、ステージの外形の半分を超えるなら、収まるまで縮める。
+    /// 「入力」の節に無い映像なら何もしない。
+    ///
+    /// - Parameter center: 省くとステージの中央。
+    @discardableResult
+    public func addSurface(showing stream: String, at center: Point? = nil) -> MappingConfig.LayerID? {
+        guard inputItems.contains(where: { $0.name == stream }) else { return nil }
+        let config = document.config
+        let extent = config.stageExtent
+        let size = PaneScenes.inputModel(pixelSize: streamSizes[stream])
+        let shrink = min(1, extent.width / 2 / size.width, extent.height / 2 / size.height)
+        let width = size.width * shrink, height = size.height * shrink
+        let center = center ?? Point(x: extent.x + extent.width / 2, y: extent.y + extent.height / 2)
+        let surface = MappingConfig.Surface(
+            name: config.unusedLayerName("面"), stream: stream,
+            covering: .init(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height))
+        guard document.perform("面を足す", { $0.insertLayer(.surface(surface)) }) else { return nil }
+        selection.select(.layer(surface.id))
+        return surface.id
+    }
+
+    /// 選んでいる層のうちの面。
+    public var selectedSurfaces: Set<MappingConfig.LayerID> {
+        selection.layers.filter { document.config.layer($0)?.surface != nil }
+    }
+
+    /// 選んでいる面のすべてに、同じ映像を映す。
+    public func showOnSelectedSurfaces(_ stream: String) {
+        let surfaces = selectedSurfaces
+        guard !surfaces.isEmpty else { return }
+        document.perform("映像を変える") { config in
+            for id in surfaces { config.updateSurface(id) { $0.stream = stream } }
+        }
+    }
+
     /// マスクを 1 つ足す。選んでいる層の真上 (無ければ一番上) に、ステージの外形の中央を半分の大きさで
     /// 残す矩形として置き、選ぶ。
     @discardableResult
