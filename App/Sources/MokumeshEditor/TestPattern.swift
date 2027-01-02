@@ -3,23 +3,27 @@
 
 import MokumeshMapping
 
-/// プロジェクタごとのテスト用の模様 (格子・番号・枠)。
+/// テスト用の模様 (格子・番号・枠)。プロジェクタごとに出すものと、面に貼るものの 2 つがある。
 ///
-/// 模様は「受け持つ範囲を覆う面 1 枚」として出力の層に差し替え、映像と同じ描き方
+/// プロジェクタごとの模様は「受け持つ範囲を覆う面 1 枚」として出力の層に差し替え、映像と同じ描き方
 /// (`Renderer.draw`) で描く。台形補正も同じ行列で掛かるので、出力の窓とプレビューで同じ絵になる。
-/// 絵そのもの (`Spec` から作る texture) はアプリが作る。保存はしない (編集の状態)。
+/// 保存はしない (編集の状態)。
+///
+/// 面に貼る模様は、届く映像と同じく名前 (`surfaceStream`) で指す。送り手が要らず、設定にも残る。
+///
+/// 絵そのもの (`Spec` から作る texture) はアプリが作る。
 public enum TestPattern {
     /// 模様 1 枚の中身。絵を作り直すかどうかの鍵にもなる。
     public struct Spec: Hashable, Sendable {
         /// 絵の大きさ (受け持つ範囲の画素)。
         public var width: Int
         public var height: Int
-        /// 台の番号 (全部の出力の領域を並びの順に数えた、1 始まり)。
-        public var number: Int
-        /// 領域の名前。
+        /// 台の番号 (全部の出力の領域を並びの順に数えた、1 始まり)。面に貼る模様には無い。
+        public var number: Int?
+        /// 領域の名前。面に貼る模様では、その題。
         public var name: String
 
-        public init(width: Int, height: Int, number: Int, name: String) {
+        public init(width: Int, height: Int, number: Int?, name: String) {
             self.width = width
             self.height = height
             self.number = number
@@ -30,10 +34,33 @@ public enum TestPattern {
     /// 格子の間隔 (受け持つ範囲の画素)。
     public static let gridSpacing = 100
 
-    /// 模様の映像の名前。届く映像と重ならないよう、送り手が名乗れない接頭辞を付ける。
+    /// mokumesh が作る映像の名前の頭。この名前で届いた映像は使わない。
+    static let prefix = "testpattern:"
+
+    /// プロジェクタごとの模様の映像の名前。
     public static func stream(for region: MappingConfig.RegionID) -> String {
-        "testpattern:\(region.rawValue)"
+        "\(prefix)region:\(region.rawValue)"
     }
+
+    // MARK: - 面に貼る模様
+
+    /// 面に貼る模様の映像の名前。設定に書かれるので変えない。
+    public static let surfaceStream = "\(prefix)grid"
+
+    /// 面に貼る模様の中身。
+    public static let surfaceSpec = Spec(width: 1920, height: 1080, number: nil, name: "テスト用の模様")
+
+    /// 層が使う、面に貼る模様。どの層も使っていなければ空。
+    public static func used(by layers: [MappingConfig.Layer]) -> [String: Spec] {
+        layers.contains { $0.surface?.stream == surfaceStream } ? [surfaceStream: surfaceSpec] : [:]
+    }
+
+    /// 画面に出す映像の名前。
+    public static func title(ofStream stream: String) -> String {
+        stream == surfaceStream ? surfaceSpec.name : stream
+    }
+
+    // MARK: - プロジェクタごとの模様
 
     /// 模様を出す出力の、描く層と模様の中身。
     ///

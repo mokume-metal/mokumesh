@@ -39,8 +39,11 @@ public final class EditorSession {
     public private(set) var displays: [DisplayInfo] = []
     /// 届いている映像 (専用の受け渡しと Syphon)。
     public private(set) var availableStreams: [String] = []
-    /// 映像ごとの絵の大きさ (画素)。1 枚でも届いたものだけ。
-    public private(set) var streamSizes: [String: PixelSize] = [:]
+    /// 映像ごとの絵の大きさ (画素)。1 枚でも届いたものと、面に貼るテスト用の模様。
+    public private(set) var streamSizes: [String: PixelSize] = [
+        TestPattern.surfaceStream: PixelSize(
+            width: Double(TestPattern.surfaceSpec.width), height: Double(TestPattern.surfaceSpec.height))
+    ]
     /// 入力のペインが最後に見せた映像。選択が映像から離れても、入力のペインはこれを見せ続ける。
     private var lastInputStream: String?
     /// 最後に選んだ領域。選択が領域から離れても、モデルに合わせる領域はこれのまま変えない。
@@ -73,6 +76,7 @@ public final class EditorSession {
     }
 
     public func setAvailableStreams(_ streams: [String]) {
+        let streams = streams.filter { !$0.hasPrefix(TestPattern.prefix) }
         guard streams != availableStreams else { return }
         availableStreams = streams
     }
@@ -97,7 +101,7 @@ public final class EditorSession {
     ) {
         let config = document.config
         guard testPatterns.contains(output.id), let index = config.outputIndex(output.id) else {
-            return (config.layers, [:], true)
+            return (config.layers, TestPattern.used(by: config.layers), true)
         }
         let before = config.outputs[..<index].reduce(0) { $0 + $1.regions.count }
         let (layers, patterns) = TestPattern.content(for: output, firstNumber: before + 1)
@@ -156,11 +160,13 @@ public final class EditorSession {
     /// 入力の節に並べる映像 1 つ。
     public struct InputItem: Hashable, Sendable, Identifiable {
         public var name: String
-        /// いま届いているか。
+        /// いま使えるか (届いているか、面に貼るテスト用の模様)。
         public var isAvailable: Bool
         /// どれかの面が使っているか。
         public var isUsed: Bool
         public var id: String { name }
+        /// 画面に出す名前。
+        public var title: String { TestPattern.title(ofStream: name) }
 
         public init(name: String, isAvailable: Bool, isUsed: Bool) {
             self.name = name
@@ -169,28 +175,40 @@ public final class EditorSession {
         }
     }
 
-    /// 入力の節に並べる映像。届いているものを先に、面が使っているのに届いていないものを後に。
+    /// 入力の節に並べる映像。届いているもの、面が使っているのに届いていないもの、面に貼るテスト用の模様の順。
     public var inputItems: [InputItem] {
         let used = Set(document.config.streamsInUse)
         let available = availableStreams.map { InputItem(name: $0, isAvailable: true, isUsed: used.contains($0)) }
-        let missing = document.config.streamsInUse.filter { !availableStreams.contains($0) }
+        let pattern = TestPattern.surfaceStream
+        let missing = document.config.streamsInUse.filter { !availableStreams.contains($0) && $0 != pattern }
             .map { InputItem(name: $0, isAvailable: false, isUsed: true) }
-        return available + missing
+        return available + missing + [InputItem(name: pattern, isAvailable: true, isUsed: used.contains(pattern))]
     }
 
     /// 入力のペインが見せる映像。選んだ映像か、選んだ面の映像。どちらでもなければ、最後に見せた映像か
     /// 最初の映像。
-    public var inputStream: String? {
+    public var inputStream: String {
         if let stream = Self.stream(of: selection.primary, in: document.config) { return stream }
         let known = Set(inputItems.map(\.name))
         if let lastInputStream, known.contains(lastInputStream) { return lastInputStream }
-        return inputItems.first?.name
+        return inputItems.first?.name ?? TestPattern.surfaceStream
+    }
+
+    /// 足した面に貼る映像。入力の節で選んだものか、入力のペインが見せている届いた映像。無ければ、届いている
+    /// 最初の映像。何も届いていなければ、黒いままにせずテスト用の模様を貼る。
+    var streamForNewSurface: String {
+        let usable = Set(availableStreams + [TestPattern.surfaceStream])
+        if case .input(let name) = selection.primary, usable.contains(name) { return name }
+        if availableStreams.contains(inputStream) { return inputStream }
+        return availableStreams.first ?? TestPattern.surfaceStream
     }
 
     /// 取り込む映像。見せている面が使う映像と、入力のペインが見せる映像。
     public var wantedStreams: Set<String> {
         var streams = Set(document.config.layers.compactMap { $0.surface.flatMap { $0.visible ? $0.stream : nil } })
-        if let inputStream { streams.insert(inputStream) }
+        streams.insert(inputStream)
+        // 模様は送り手から届かない
+        streams.remove(TestPattern.surfaceStream)
         return streams
     }
 

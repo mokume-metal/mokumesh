@@ -74,7 +74,9 @@ private struct LayerInspector: View {
                         "映像",
                         selection: Binding(get: { surface.stream }, set: { session.setStream($0, for: surface.id) })
                     ) {
-                        ForEach(streamChoices(surface.stream), id: \.self) { Text($0).tag($0) }
+                        ForEach(streamChoices(surface.stream), id: \.self) {
+                            Text(TestPattern.title(ofStream: $0)).tag($0)
+                        }
                     }
                 }
                 Section("切り取り (映像の中で 0〜1)") { QuadRows(points: surface.input, digits: 3) }
@@ -408,9 +410,13 @@ private struct InputInspector: View {
         let users = session.document.config.layers.compactMap(\.surface).filter { $0.stream == name }
         Form {
             Section("映像") {
-                LabeledContent("名前") { Text(name).textSelection(.enabled) }
-                LabeledContent("来た道", value: SyphonSources.isSyphon(name) ? "Syphon" : "専用の受け渡し")
-                LabeledContent("状態", value: item?.isAvailable == true ? "届いている" : "届いていない")
+                LabeledContent("名前") { Text(TestPattern.title(ofStream: name)).textSelection(.enabled) }
+                if name == TestPattern.surfaceStream {
+                    LabeledContent("来た道", value: "mokumesh に内蔵")
+                } else {
+                    LabeledContent("来た道", value: SyphonSources.isSyphon(name) ? "Syphon" : "専用の受け渡し")
+                    LabeledContent("状態", value: item?.isAvailable == true ? "届いている" : "届いていない")
+                }
                 if let size = session.streamSizes[name] {
                     LabeledContent("大きさ", value: "\(Int(size.width))×\(Int(size.height))")
                 }

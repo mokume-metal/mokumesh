@@ -441,6 +441,25 @@ struct ProjectionTests {
         }
     }
 
+    @Test("新規の設定を書き出すと、面に貼った模様が、番号でなく円の付いた絵のまま映る")
+    func new_document_is_exported_with_its_pattern() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mokumesh-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try ProjectionExport.write(.newDocument(), to: folder, size: PixelSize(width: 1920, height: 1080))
+        let file = try #require(files.first)
+        let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        // 中心 (960, 540)・半径 432 の円の、右上 30 度の点
+        let point = try #require(image.cropping(to: CGRect(x: 1334, y: 324, width: 1, height: 1)))
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = try #require(
+            CGContext(
+                data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(pixel[0] < 100 && pixel[1] > 200 && pixel[2] > 200, "円の色が違う: \(pixel)")
+    }
+
     @Test("モデルの例も書き出せ、2 台とも箱が映る")
     func model_example_is_exported() throws {
         let config = try MappingConfig.load(from: Self.examples.appendingPathComponent("model.json"))
