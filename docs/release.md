@@ -35,7 +35,9 @@ git tag v0.1.0 && git push origin v0.1.0
 
 作れるのは Apple Developer Program の Account Holder だけである。
 
-1. Xcode の Settings → Accounts → Manage Certificates の ＋ から「Developer ID Application」を作る
+**発行元 (Sub-CA) は G2 を選ぶ。** 前の発行元は 2027-02-01 に切れ、そこから出た証明書はその日から使えない ([Apple の知らせ](https://developer.apple.com/news?id=w4atic4c))。既に持っている証明書を使うなら、キーチェーンアクセスで開き、「発行者名」の「部署」が `G2` であることを見る。`Apple Certification Authority` なら、下の手順で作り直す。
+
+1. Xcode の Settings → Accounts → Manage Certificates の ＋ から「Developer ID Application」を作る。[証明書の画面](https://developer.apple.com/account/resources/certificates/list)で作るときは、発行元を尋ねられたら「G2 Sub-CA」を選ぶ
 2. キーチェーンアクセスの「自分の証明書」で、`Developer ID Application: …` を右クリックして `.p12` に書き出す。パスワードを付ける
 3. 登録する
 
@@ -43,6 +45,8 @@ git tag v0.1.0 && git push origin v0.1.0
 base64 -i ~/Desktop/developer-id.p12 | gh secret set DEVELOPER_ID_P12 --env release -R mokume-metal/mokumesh
 gh secret set DEVELOPER_ID_P12_PASSWORD --env release -R mokume-metal/mokumesh   # 尋ねられたら貼る
 ```
+
+**G2 の証明書は 1 年で切れる** ([Apple の説明](https://developer.apple.com/help/account/certificates/replace-developer-id-certificates))。切れる前に同じ手順で作り直し、`DEVELOPER_ID_P12` と `DEVELOPER_ID_P12_PASSWORD` を入れ替える。配った版は切れた後も動き、入れ替えた証明書で出した版へも更新できる。切れている間は、新しい版を出せない。
 
 ### 3. 公証に使うキー
 
