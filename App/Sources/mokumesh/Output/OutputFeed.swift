@@ -43,6 +43,7 @@ final class OutputFeed {
                 models: hub.models.models, blending: content.isBlended ? hub.blending : nil)
         }
         hub.wanted = session.wantedStreams
+        hub.connectSketches(session.sketchTargets)
         hub.loop.setScenes(scenes)
     }
 }

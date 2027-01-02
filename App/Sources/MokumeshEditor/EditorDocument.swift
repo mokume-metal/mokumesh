@@ -31,6 +31,9 @@ public final class EditorDocument {
     /// 追従するものがここで受ける。
     @ObservationIgnored private var changeHandlers: [(MappingConfig, MappingConfig) -> Void] = []
 
+    /// 変える操作のたびに、採る前の設定へ続けて掛ける変更。
+    @ObservationIgnored private var completion: ((inout MappingConfig) -> Void)?
+
     /// 続けて変えている途中なら、その始まりの設定と名前。
     @ObservationIgnored private var gesture: (start: MappingConfig, actionName: String)?
 
@@ -54,6 +57,11 @@ public final class EditorDocument {
         changeHandlers.append(handler)
     }
 
+    /// `perform` のたびに、変えた設定へ続けて掛ける変更を決める。同じ取り消しにまとまる。
+    func completeChanges(_ body: @escaping (inout MappingConfig) -> Void) {
+        completion = body
+    }
+
     // MARK: - 変える
 
     /// 設定を変える。映せない形 (`MappingConfig.validate` が断るもの) になる変更は採らない。
@@ -69,6 +77,7 @@ public final class EditorDocument {
     ) -> Bool {
         var next = config
         body(&next)
+        if next != config { completion?(&next) }
         guard next != config, (try? next.validate()) != nil else { return false }
         if gesture == nil {
             let isContinued = continuing && lastEdit.map { $0 == (actionName, revision) } ?? false

@@ -21,12 +21,16 @@ struct HierarchyView: View {
         let config = session.document.config
         List(selection: Binding(get: { session.selection.items }, set: { session.selection.set($0) })) {
             Section("入力") {
-                if session.availableStreams.isEmpty {
-                    Text("届いている映像なし").font(.callout).foregroundStyle(.tertiary)
-                        .help("送り手 (mokume のスケッチや Syphon の送り手) を起こすと、ここに並びます")
-                }
-                ForEach(session.inputItems) { item in
-                    inputRow(item).tag(ItemID.input(item.name))
+                let items = Dictionary(grouping: session.inputItems, by: \.route)
+                ForEach(InputRoute.allCases, id: \.self) { route in
+                    if route == .sketch || items[route] != nil {
+                        Text(route.title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            .selectionDisabled()
+                    }
+                    if route == .sketch { sketchNotes }
+                    ForEach(items[route] ?? []) { item in
+                        inputRow(item).tag(ItemID.input(item.name))
+                    }
                 }
             }
             Section("面") {
@@ -55,24 +59,62 @@ struct HierarchyView: View {
 
     // MARK: - 行
 
+    /// 作品の見出しの下に出す、一覧に出ないもののこと。受け手からは、走っていない・古い・断っているの
+    /// どれかを見分けられないので、3 つとも案内する (ADR-0004 決定 3)。
+    @ViewBuilder
+    private var sketchNotes: some View {
+        if session.sketches.isEmpty {
+            Text("走っている作品なし。走らせているのに出ないときは、作品の mokume が v0.45.0 より古いか、設定の sharesFrames が false です。")
+                .font(.caption).foregroundStyle(.secondary).lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true).selectionDisabled()
+        }
+        if session.unsupportedSketchCount > 0 {
+            Text("この mokumesh では受けられない、新しい形式の作品が \(session.unsupportedSketchCount) つあります。")
+                .font(.caption).foregroundStyle(.secondary).lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true).selectionDisabled()
+        }
+    }
+
     private func inputRow(_ item: EditorSession.InputItem) -> some View {
-        HStack(spacing: 8) {
-            if item.isAvailable, item.name != TestPattern.surfaceStream {
-                InputThumbnail(context: context, stream: item.name)
-            } else {
-                // 模様は縮めると線が消えるので、絵でなく記号で示す
-                Image(systemName: item.isAvailable ? "checkerboard.rectangle" : "film.fill")
+        let problem = session.problem(ofStream: item.name)
+        return HStack(spacing: 8) {
+            if let symbol = inputSymbol(item) {
+                Image(systemName: symbol)
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(item.isAvailable ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     .frame(width: InputThumbnail.size.width)
+            } else {
+                InputThumbnail(context: context, stream: item.name)
             }
-            Text(item.title).lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(item.title).lineLimit(1).truncationMode(.middle)
+                let copies = session.copyCount(ofStream: item.name)
+                if copies > 1 {
+                    Text("\(copies) つ走っています").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if let detail = session.detail(ofStream: item.name) {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+            }
             Spacer(minLength: 0)
+            if let problem, item.isUsed || session.sketchMatches[item.name] != .missing {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    .accessibilityLabel(problem)
+            }
         }
         .contentShape(Rectangle())
         .foregroundStyle(item.isAvailable ? .primary : .secondary)
         .draggable(item.name)
-        .help(item.isAvailable ? item.title : "\(item.title) (届いていない)")
+        .help(problem.map { "\(item.title): \($0)" } ?? (item.isAvailable ? item.title : "\(item.title) (届いていない)"))
+    }
+
+    /// 絵の代わりに出す記号。絵が届いていれば `nil`。
+    private func inputSymbol(_ item: EditorSession.InputItem) -> String? {
+        // 模様は縮めると線が消える
+        if item.name == TestPattern.surfaceStream { return "checkerboard.rectangle" }
+        guard item.isAvailable else { return "film.fill" }
+        // 作品は、面に貼るか選ぶまで繋がない
+        return item.route == .sketch && session.sketchLinks[item.name] != .connected ? "film" : nil
     }
 
     @ViewBuilder
@@ -101,7 +143,7 @@ struct HierarchyView: View {
             } else {
                 Text(layer.name).lineLimit(1)
                 if let stream = layer.surface?.stream {
-                    Text(TestPattern.title(ofStream: stream)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(session.title(ofStream: stream)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }
             Spacer(minLength: 4)

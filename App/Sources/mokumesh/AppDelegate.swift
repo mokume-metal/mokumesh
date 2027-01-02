@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         // サービス → 編集の状態
         hub.onStreamsChanged = { [unowned session] in session.setAvailableStreams($0) }
+        hub.onSketchesChanged = { [unowned session] in session.setSketches($0) }
+        hub.onSketchLinks = { [unowned session] in session.setSketchLinks($0.mapValues(SketchLinkState.init)) }
         hub.onSizeChanged = { [unowned session] in session.setStreamSize($1, for: $0) }
         displays.onChange = { [unowned session, unowned hub] in
             session.setDisplays($0)
@@ -105,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if !missing.isEmpty {
                 FileHandle.standardError.write(Data("見つからない表示装置: \(missing.joined(separator: ", "))\n".utf8))
             }
+            reportSketchProblems(of: session)
         } else {
             // 計測では、測る映像のほかを取り込んで負荷を足さない
             session.previewsInputs = arguments.measure == nil
@@ -115,6 +118,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         outputs.reconcile()
         NSApp.activate()
+    }
+
+    /// 作品が届かない訳と候補を、変わるたびに端末へ出す。同じ行は、いったん消えるまで繰り返さない。
+    private func reportSketchProblems(of session: EditorSession) {
+        var reported: [String] = []
+        followChanges { [weak session] in
+            guard let session else { return }
+            let problems = session.sketchProblems
+            for problem in problems where !reported.contains(problem) {
+                FileHandle.standardError.write(Data("\(problem)\n".utf8))
+            }
+            reported = problems
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 [mokume](https://github.com/mokume-metal/mokume) で作った作品を、プロジェクタで平面や立体物へ投影するためのマッピングのソフト (macOS / Apple Silicon・Swift + Metal)。MadMapper のような有料の道具に頼らずに、mokume の作品を本番へ出せるようにする。
 
-> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) と、画面で頂点を実物に合わせる 3D のモデル (OBJ) まで。プロジェクタの重なりは、全体が 1 台分の明るさになるようにブレンドする。メッシュはまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にあり、ブレンド・メッシュ・3D の設計は [ADR-0005](docs/decisions/0005-projectors-and-shapes.md) で、走っている mokume の作品を何も書き足さずに受ける設計 (まだ実装していない) は [ADR-0004](docs/decisions/0004-running-sketches-as-sources.md) で決めた。
+> **状態: 作りはじめ。** 走っている mokume の作品を一覧から選んで受け (Syphon と専用の受け渡しも受ける)、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) と、画面で頂点を実物に合わせる 3D のモデル (OBJ) まで。プロジェクタの重なりは、全体が 1 台分の明るさになるようにブレンドする。メッシュはまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にあり、ブレンド・メッシュ・3D の設計は [ADR-0005](docs/decisions/0005-projectors-and-shapes.md) で、走っている mokume の作品を何も書き足さずに受ける設計は [ADR-0004](docs/decisions/0004-running-sketches-as-sources.md) で決めた。
 
 ## するもの
 
@@ -22,10 +22,26 @@ SPDX-License-Identifier: MIT
 
 ## mokume との関係
 
+- 走っている mokume の作品は、作品に何も書き足さなくても「入力」の節に並び、選べば映る。絵は本体が描いた半精度のまま受ける ([ADR-0004](docs/decisions/0004-running-sketches-as-sources.md))
 - 絵は **Syphon** でも、mokumesh が配る**専用の受け渡し**でも受け取れる。専用の受け渡しは、フレームの番号と時刻・名前つきの映像を運び、面を他のプロセスから読める形にしない。Syphon で送る他のアプリの絵も映せる
-- 専用の受け渡しは、いまは Syphon と同じ 8 bit・コピー 1 回である。半精度の絵は、mokume の本体が走っている作品から直に渡す口で受ける予定である ([ADR-0004](docs/decisions/0004-running-sketches-as-sources.md))
+- 専用の受け渡しは、Syphon と同じ 8 bit・コピー 1 回である
 
-## スケッチから送る
+## 作品を映す
+
+mokume v0.47.0 以降で作った作品は、**コードを書き足さずに映せる**。作品を走らせると、階層の「入力」の節の「mokume の作品」に並ぶ。行をステージへ落とすか、面を選んで inspector の「映像」で選ぶ。
+
+- 映す作品は、作品名・ウィンドウ・置き場 (フォルダか bundle identifier) の組で設定に残る。作品を起動し直しても、`mokume watch` が組み直しても、同じ作品へ自動で繋ぎ直す
+- 同じ作品が 2 つ走っている・フォルダを移した、のように 1 つに決まらないときは繋がずに、inspector に候補を出す。「これを映す」で選ぶ。`--config` で映すときは、訳と候補を端末に出す
+- 一覧に出ないときは、作品が走っていないか、mokume が v0.45.0 より古いか、作品の設定の `sharesFrames` が `false` のどれかである
+
+**作品は 1 つでも、いくつでもよい。** ふつうは 1 つの作品の絵を、面ごとに切り取って貼る。別々に作った作品をいくつも同時に走らせて、それぞれを違う面に貼ることもできる。mokumesh は置くだけで、作品の切り替えや合成はしない。
+
+- 作品ごとに mokume のパッケージ (フォルダ) を分ける。`mokume run` と `mokume watch` が起こすのは、パッケージの最初の実行ファイルだけなので、作品の数だけ端末で起こす
+- 作品どうしの時刻はそろわない。同じ瞬間に動きを合わせたい絵は、1 つの作品に描いて切り取る
+
+### 専用の受け渡しで送る
+
+名前を付けた映像をいくつも送る・フレームの番号と時刻を運ぶ必要があるときや、古い mokume の作品では、スケッチに送り手を足す。
 
 ```swift
 // Package.swift
