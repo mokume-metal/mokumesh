@@ -104,4 +104,29 @@ kern_return_t mokumesh_receive(
     mach_port_t port, MokumeshPayload *outPayload, mach_port_t *outPorts,
     int wait, mach_msg_timeout_t timeoutMs);
 
+// MARK: - mokume の作品との受け渡し
+//
+// mokume の本体が決めた約束 (mokume の Schemas/frame-link.md) の通。上の専用の受け渡しとは形が違い、
+// 種類は msgh_id、port の記述子は connect にだけ付き、数は little-endian で並ぶ。
+
+/// 受け手が渡せる面は 8 枚まで。記述子はこれに、受け手の受け口を足した数。
+#define MOKUMESH_SKETCH_PORT_COUNT 9
+/// inline の中身の上限。いちばん長い connect (版・名前の長さ・128 バイトの名前) が収まる。
+#define MOKUMESH_SKETCH_DATA_LENGTH 256
+
+/// 作品へ 1 通を送る。待たない (相手の待ち行列が埋まっていれば MACH_SEND_TIMED_OUT)。送れなければ、
+/// MOVE を指定した権利はここで手放す。portCount が 0 なら記述子の無い通にする。
+kern_return_t mokumesh_sketch_send(
+    mach_port_t destination, int32_t kind, const void *data, uint32_t dataLength,
+    const mach_port_t *ports, const mach_msg_type_name_t *dispositions, uint32_t portCount);
+
+/// 作品からの 1 通を受ける。wait が 0 なら timeoutMs まで待ち、0 以外なら届くまで待つ。作品からの通には
+/// 記述子が付かないので、付いていれば捨てて MACH_RCV_INVALID_DATA を返す。
+///
+/// 送り先が死んだ知らせ (mokumesh_request_dead_name) は outKind が MACH_NOTIFY_DEAD_NAME になり、
+/// outDeadName に死んだ名前が入る。その参照は呼んだ側が手放す。
+kern_return_t mokumesh_sketch_receive(
+    mach_port_t port, int32_t *outKind, void *outData, uint32_t *outDataLength, mach_port_t *outDeadName,
+    int wait, mach_msg_timeout_t timeoutMs);
+
 #endif

@@ -17,7 +17,7 @@ test:
 
 # プロセスの外とやりとりする JSON の正典 (Schemas/*.schema.json) と、代表例が食い違わないこと
 schemas:
-	check-jsonschema --schemafile Schemas/mapping.schema.json Schemas/examples/mapping.json Schemas/examples/model.json
+	check-jsonschema --schemafile Schemas/mapping.schema.json Schemas/examples/mapping.json Schemas/examples/model.json Schemas/examples/works.json
 
 reuse-lint:
 	reuse lint

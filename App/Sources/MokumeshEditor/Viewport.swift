@@ -18,26 +18,52 @@ public struct Viewport: Equatable, Sendable {
     public var viewHeight: Double
     /// 周りに残す余白 (point)。
     public var inset: Double
+    /// 全体を収めた大きさからの拡大。
+    public var zoom: PaneZoom
 
-    public init(model: MappingConfig.Rect, viewWidth: Double, viewHeight: Double, inset: Double = 0) {
+    public init(
+        model: MappingConfig.Rect, viewWidth: Double, viewHeight: Double, inset: Double = 0, zoom: PaneZoom = .init()
+    ) {
         self.model = model
         self.viewWidth = viewWidth
         self.viewHeight = viewHeight
         self.inset = inset
+        self.zoom = zoom
     }
 
     /// モデルの 1 単位が何 point か。描けない大きさなら 0。
-    public var scale: Double {
+    public var scale: Double { fittingScale * zoom.scale }
+
+    /// 全体を収めたときの `scale`。
+    private var fittingScale: Double {
         guard model.width > 0, model.height > 0 else { return 0 }
         let available = (width: viewWidth - 2 * inset, height: viewHeight - 2 * inset)
         guard available.width > 0, available.height > 0 else { return 0 }
         return min(available.width / model.width, available.height / model.height)
     }
 
-    /// モデルの範囲が収まる、ペインの中の矩形 (point)。
+    /// ペインの中央に見せるモデルの点。見える範囲は、全体を収めたときに見える範囲から出さない
+    /// (縮めていけば必ず全体を収めた見え方に戻り、何も無い所へ迷い込まない)。
+    public var center: Point {
+        let middle = Point(x: model.x + model.width / 2, y: model.y + model.height / 2)
+        guard !zoom.isWhole, let center = zoom.center, fittingScale > 0 else { return middle }
+        let slack = 1 - 1 / zoom.scale
+        let reach = (x: viewWidth / fittingScale / 2 * slack, y: viewHeight / fittingScale / 2 * slack)
+        return Point(
+            x: min(max(center.x, middle.x - reach.x), middle.x + reach.x),
+            y: min(max(center.y, middle.y - reach.y), middle.y + reach.y))
+    }
+
+    /// モデルの範囲を写した矩形 (ペインの point)。拡大していなければペインに収まり、拡大すればはみ出す。
     public var modelFrame: MappingConfig.Rect {
         let width = model.width * scale, height = model.height * scale
-        return .init(x: (viewWidth - width) / 2, y: (viewHeight - height) / 2, width: width, height: height)
+        let whole = MappingConfig.Rect(
+            x: (viewWidth - width) / 2, y: (viewHeight - height) / 2, width: width, height: height)
+        guard !zoom.isWhole else { return whole }
+        let center = center
+        return .init(
+            x: viewWidth / 2 - (center.x - model.x) * scale, y: viewHeight / 2 - (center.y - model.y) * scale,
+            width: width, height: height)
     }
 
     public func toView(_ point: Point) -> Point {
@@ -59,6 +85,32 @@ public struct Viewport: Equatable, Sendable {
         return .init(
             x: rect.x / viewWidth, y: rect.y / viewHeight, width: rect.width / viewWidth,
             height: rect.height / viewHeight)
+    }
+
+    /// モデルの線分のうち、ペインに見える所 (ペインの point)。周りに `margin` だけ余分を取る。見えなければ `nil`。
+    ///
+    /// 拡大すると輪郭はペインの何十倍にもなる。見えない所まで描くと、目印の絵が大きくなりすぎる。
+    public func visibleSegment(from start: Point, to end: Point, margin: Double = 16) -> (start: Point, end: Point)? {
+        let a = toView(start), b = toView(end)
+        let dx = b.x - a.x, dy = b.y - a.y
+        var enter = 0.0, leave = 1.0
+        // 縁ごとに、線分が内側にある区間を狭めていく
+        for (step, distance) in [
+            (-dx, a.x + margin), (dx, viewWidth + margin - a.x), (-dy, a.y + margin), (dy, viewHeight + margin - a.y),
+        ] {
+            if step == 0 {
+                if distance < 0 { return nil }
+            } else if step < 0 {
+                enter = max(enter, distance / step)
+            } else {
+                leave = min(leave, distance / step)
+            }
+        }
+        guard enter <= leave else { return nil }
+        return (
+            enter == 0 ? a : Point(x: a.x + dx * enter, y: a.y + dy * enter),
+            leave == 1 ? b : Point(x: a.x + dx * leave, y: a.y + dy * leave)
+        )
     }
 
     /// ペインの点から `radius` (point) の内で一番近い点の添字。点はモデルの空間で渡す。

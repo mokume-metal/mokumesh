@@ -50,9 +50,29 @@ public enum TestPattern {
     /// 面に貼る模様の中身。
     public static let surfaceSpec = Spec(width: 1920, height: 1080, number: nil, name: "テスト用の模様")
 
-    /// 層が使う、面に貼る模様。どの層も使っていなければ空。
+    // MARK: - 選んだ面を光らせる
+
+    /// 選んだ面を光らせるときに、映像の代わりに貼る白一色の絵の名前。設定には書かれない。
+    static let highlightStream = "\(prefix)highlight"
+
+    /// 白一色の絵の中身。一色なので 1 画素で足りる。
+    public static let highlightSpec = Spec(width: 1, height: 1, number: nil, name: "")
+
+    /// `surfaces` の面の映像を、白一色に差し替えた層。順と形は変えないので、映る所も変わらない。
+    static func highlighting(_ surfaces: Set<MappingConfig.LayerID>, in layers: [MappingConfig.Layer])
+        -> [MappingConfig.Layer]
+    {
+        layers.map { layer in
+            guard surfaces.contains(layer.id), var surface = layer.surface else { return layer }
+            surface.stream = highlightStream
+            return .surface(surface)
+        }
+    }
+
+    /// 層が使う、面に貼る模様と、光らせる白。どの層も使っていなければ空。
     public static func used(by layers: [MappingConfig.Layer]) -> [String: Spec] {
-        layers.contains { $0.surface?.stream == surfaceStream } ? [surfaceStream: surfaceSpec] : [:]
+        let streams = Set(layers.compactMap { $0.surface?.stream })
+        return [surfaceStream: surfaceSpec, highlightStream: highlightSpec].filter { streams.contains($0.key) }
     }
 
     /// 画面に出す映像の名前。

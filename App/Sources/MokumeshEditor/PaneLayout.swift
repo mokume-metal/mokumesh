@@ -93,6 +93,11 @@ public struct PaneLayout: Equatable, Sendable {
         }
     }
 
+    /// 中身が見えているか (畳んでおらず、ほかのペインを最大化してもいない)。
+    public func isShown(_ pane: PaneKind) -> Bool {
+        maximized.map { $0 == pane } ?? !collapsed.contains(pane)
+    }
+
     // MARK: - 変える
 
     /// 列の仕切りを `x` へ動かす。

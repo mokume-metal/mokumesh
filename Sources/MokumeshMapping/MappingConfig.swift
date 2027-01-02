@@ -27,12 +27,36 @@ public struct MappingConfig: Codable, Equatable, Sendable {
     /// ステージに置く面とマスク。先のものが下になる。
     public var layers: [Layer]
     public var outputs: [Output]
+    /// 走っている mokume の作品を指す映像 (ADR-0004 決定 4)。映像の名前は重ならない。
+    public var sources: [Source]
 
-    public init(channel: String = "default", layers: [Layer] = [], outputs: [Output] = []) {
+    public init(channel: String = "default", layers: [Layer] = [], outputs: [Output] = [], sources: [Source] = []) {
         schemaVersion = Self.currentVersion
         self.channel = channel
         self.layers = layers
         self.outputs = outputs
+        self.sources = sources
+    }
+
+    private enum CodingKeys: String, CodingKey { case schemaVersion, channel, layers, outputs, sources }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        channel = try container.decode(String.self, forKey: .channel)
+        layers = try container.decode([Layer].self, forKey: .layers)
+        outputs = try container.decode([Output].self, forKey: .outputs)
+        sources = try container.decodeIfPresent([Source].self, forKey: .sources) ?? []
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(channel, forKey: .channel)
+        try container.encode(layers, forKey: .layers)
+        try container.encode(outputs, forKey: .outputs)
+        // 無ければ欄ごと書かない。作品を使わない設定は、前の版で保存した形から変わらない
+        if !sources.isEmpty { try container.encode(sources, forKey: .sources) }
     }
 
     // MARK: - 層
@@ -470,6 +494,10 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         case invalidMask(name: String)
         /// 同じ ID が 2 度出てくる (層どうし・出力どうし・領域どうし)。
         case duplicateID(String)
+        /// 同じ映像の名前が `sources` に 2 度出てくる。
+        case duplicateSource(stream: String)
+        /// 空の欄がある `sources` の項目。
+        case invalidSource(stream: String)
     }
 
     /// JSON から読む。版 1 と版 2 は版 3 へ読み替える。書かれていない ID を振り、4 隅・範囲・マスク・
@@ -493,6 +521,18 @@ public struct MappingConfig: Codable, Equatable, Sendable {
     /// 映せない形と、ID の重なりを断る。
     public func validate() throws {
         if let duplicate = firstDuplicateIdentifier() { throw LoadError.duplicateID(duplicate) }
+        var streams = Set<String>()
+        for source in sources {
+            guard streams.insert(source.stream).inserted else { throw LoadError.duplicateSource(stream: source.stream) }
+            let place =
+                switch source.work.place {
+                case .folder(let path): path
+                case .bundle(let identifier): identifier
+                }
+            guard ![source.stream, source.work.sketch, source.work.window, place].contains("") else {
+                throw LoadError.invalidSource(stream: source.stream)
+            }
+        }
         for output in outputs {
             for region in output.regions {
                 guard region.placement.width > 0, region.placement.height > 0 else {

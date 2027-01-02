@@ -4,21 +4,32 @@
 import Foundation
 
 extension MappingConfig {
-    /// ファイルから読む。モデルの場所は、設定ファイルのフォルダから引いた絶対の場所にする。
+    /// ファイルから読む。モデルと作品のフォルダの場所は、設定ファイルのフォルダから引いた絶対の場所にする。
     ///
-    /// 読んだ後は設定ファイルの場所に依らずにモデルを引けるので、別の場所へ保存しても、
-    /// 取り消しで前の設定へ戻しても、同じモデルを指す。
+    /// 読んだ後は設定ファイルの場所に依らずに引けるので、別の場所へ保存しても、取り消しで前の設定へ
+    /// 戻しても、同じモデルと同じ作品を指す。
     public static func load(from url: URL) throws -> MappingConfig {
         let folder = url.absoluteURL.deletingLastPathComponent()
+        // 作品のフォルダは、目録と比べられるようシンボリックリンクを解いた形で持つ
+        let resolvedFolder = URL(fileURLWithPath: Place.resolved(folder.path), isDirectory: true)
         return try decode(Data(contentsOf: url)).mappingModelPaths {
             URL(fileURLWithPath: $0, relativeTo: folder).standardizedFileURL.path
+        }.mappingWorkFolders {
+            Place.resolved(URL(fileURLWithPath: $0, relativeTo: resolvedFolder).path)
         }
     }
 
-    /// ファイルに書く。モデルの場所は、設定ファイルのフォルダからの相対で書く。
+    /// ファイルに書く。モデルと作品のフォルダの場所は、設定ファイルのフォルダからの相対で書く。
     public func save(to url: URL) throws {
         let folder = url.absoluteURL.standardizedFileURL.deletingLastPathComponent().path
-        try mappingModelPaths { Self.relativePath(to: $0, from: folder) }.encode().write(to: url, options: .atomic)
+        let resolvedFolder = Place.resolved(folder)
+        try mappingModelPaths { Self.relativePath(to: $0, from: folder) }
+            .mappingWorkFolders {
+                // 設定と同じフォルダの作品は、空にせず「.」と書く
+                let path = Self.relativePath(to: $0, from: resolvedFolder)
+                return path.isEmpty ? "." : path
+            }
+            .encode().write(to: url, options: .atomic)
     }
 
     /// モデルの場所を書き換えた設定。
