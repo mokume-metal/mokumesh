@@ -3,6 +3,7 @@
 
 import Foundation
 import Metal
+import MokumeshEditor
 import MokumeshMapping
 import Observation
 
@@ -15,6 +16,10 @@ import Observation
 final class ModelLibrary {
     /// 読めたモデル。面に書かれた場所 (`Surface.modelPath`) で引く。
     private(set) var models: [String: RenderModel] = [:]
+    /// 読めたモデルの形。`models` と同じ場所で引く。
+    private var meshes: [String: ModelMesh] = [:]
+    /// 求めた輪郭。編集で初めて要るときに求める。
+    @ObservationIgnored private var knownOutlines: [String: ModelOutline] = [:]
     /// 読めなかったモデルと、その訳。
     private var failures: [String: String] = [:]
     /// 読んだときの、ファイルの更新日時。
@@ -32,11 +37,26 @@ final class ModelLibrary {
         }
     }
 
+    /// 設定が見せているモデルの輪郭。同じファイルは 1 度だけ数える。
+    func outlines(in config: MappingConfig) -> [ModelOutline] {
+        var seen = Set<String>()
+        return config.layers.compactMap { layer in
+            guard let surface = layer.surface, surface.visible, let path = surface.modelPath, let mesh = meshes[path],
+                seen.insert(path).inserted
+            else { return nil }
+            if let known = knownOutlines[path] { return known }
+            let outline = ModelOutline(mesh)
+            knownOutlines[path] = outline
+            return outline
+        }
+    }
+
     /// 設定が使うモデルをそろえ、使わなくなったものを手放す。
     func update(_ config: MappingConfig) {
         let paths = Set(config.layers.compactMap { $0.surface?.modelPath })
         for path in dates.keys where !paths.contains(path) {
             (dates[path], models[path], failures[path]) = (nil, nil, nil)
+            (meshes[path], knownOutlines[path]) = (nil, nil)
         }
         for path in paths {
             let url = URL(fileURLWithPath: path)
@@ -44,8 +64,10 @@ final class ModelLibrary {
             if let known = dates[path], known == date { continue }
             dates[path] = .some(date)
             (models[path], failures[path]) = (nil, nil)
+            (meshes[path], knownOutlines[path]) = (nil, nil)
             do {
                 let mesh = try ModelMesh(contentsOf: url)
+                meshes[path] = mesh
                 guard let device else { continue }
                 models[path] = RenderModel(mesh, device: device)
                 if models[path] == nil { failures[path] = "GPU のメモリに置けない" }

@@ -141,6 +141,7 @@ struct PlacementIntentTests {
         let second = try #require(session.document.config.output(.init("o1")))
         #expect(session.content(for: second).layers == session.document.config.layers)
         #expect(session.content(for: second).patterns.isEmpty)
+        #expect(session.content(for: second).isBlended)
 
         session.setTestPattern(true, for: second.id)
         let content = session.content(for: second)
@@ -148,6 +149,8 @@ struct PlacementIntentTests {
         #expect(content.layers.map { $0.surface?.stream } == [stream])
         #expect(content.layers.first?.surface?.corners == MappingConfig.Quad.corners(of: second.regions[0].placement))
         #expect(content.patterns[stream] == .init(width: 1920, height: 1080, number: 2, name: "r1"))
+        // 重なりを合わせる模様は、縁まで見せる
+        #expect(!content.isBlended)
         // 他の出力は変わらない
         let first = try #require(session.document.config.output(.init("o0")))
         #expect(session.content(for: first).layers == session.document.config.layers)
@@ -164,6 +167,15 @@ struct PlacementIntentTests {
         #expect(session.testPatterns == [.init("o0")])
         session.document.perform("出力を消す") { $0.removeOutputs([.init("o0")]) }
         #expect(session.testPatterns.isEmpty)
+    }
+
+    @Test("台ごとにブレンドを切れ、取り消すと入に戻る")
+    func blend_is_switched_per_projector() {
+        let (session, undo) = session([(0, 0), (1720, 0)])
+        session.setBlend(false, for: .init("r1"))
+        #expect(session.document.config.outputs.flatMap(\.regions).map(\.blend) == [true, false])
+        undo.undo()
+        #expect(session.document.config.outputs.flatMap(\.regions).map(\.blend) == [true, true])
     }
 
     @Test("使用中の表示装置を割り当てると、2 つの出力で入れ替わる")

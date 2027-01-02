@@ -62,11 +62,11 @@ final class TestPatternTextures {
         return SourceFrame(generated: texture)
     }
 
-    /// 模様を描く。黒地に 100 画素ごとの格子・中心の十字・台ごとの色の枠・大きな番号と名前。
+    /// 模様を描く。黒地に 100 画素ごとの格子・中心の十字・台ごとの色の枠・大きな番号 (無ければ円) と名前。
     private static func draw(_ spec: TestPattern.Spec, in context: CGContext) {
         let width = CGFloat(spec.width), height = CGFloat(spec.height)
         let color = NSColor(
-            hue: CGFloat((spec.number - 1) % 6) / 6, saturation: 0.8, brightness: 1, alpha: 1
+            hue: spec.number.map { CGFloat(($0 - 1) % 6) / 6 } ?? 0.5, saturation: 0.8, brightness: 1, alpha: 1
         ).cgColor
 
         context.setFillColor(NSColor.black.cgColor)
@@ -110,7 +110,17 @@ final class TestPatternTextures {
 
         // 番号と名前
         let side = min(width, height)
-        drawText("\(spec.number)", size: side * 0.4, color: color, centerY: height / 2 + side * 0.06, width: width, in: context)
+        if let number = spec.number {
+            drawText(
+                "\(number)", size: side * 0.4, color: color, centerY: height / 2 + side * 0.06, width: width, in: context)
+        } else {
+            // 面に貼ると縦横比が変わりうる。伸びが目で分かるよう、番号の代わりに円を描く
+            let diameter = side * 0.8
+            context.setStrokeColor(color)
+            context.setLineWidth(4)
+            context.strokeEllipse(
+                in: CGRect(x: (width - diameter) / 2, y: (height - diameter) / 2, width: diameter, height: diameter))
+        }
         drawText(
             "\(spec.name) · \(spec.width)×\(spec.height)", size: max(side * 0.05, 12), color: NSColor.white.cgColor,
             centerY: height / 2 - side * 0.22, width: width, in: context)

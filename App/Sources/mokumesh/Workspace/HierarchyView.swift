@@ -21,8 +21,9 @@ struct HierarchyView: View {
         let config = session.document.config
         List(selection: Binding(get: { session.selection.items }, set: { session.selection.set($0) })) {
             Section("入力") {
-                if session.inputItems.isEmpty {
+                if session.availableStreams.isEmpty {
                     Text("届いている映像なし").font(.callout).foregroundStyle(.tertiary)
+                        .help("送り手 (mokume のスケッチや Syphon の送り手) を起こすと、ここに並びます")
                 }
                 ForEach(session.inputItems) { item in
                     inputRow(item).tag(ItemID.input(item.name))
@@ -55,13 +56,23 @@ struct HierarchyView: View {
     // MARK: - 行
 
     private func inputRow(_ item: EditorSession.InputItem) -> some View {
-        Label {
-            Text(item.name).lineLimit(1).truncationMode(.middle)
-        } icon: {
-            Image(systemName: item.isAvailable ? "film" : "film.fill").symbolRenderingMode(.hierarchical)
+        HStack(spacing: 8) {
+            if item.isAvailable, item.name != TestPattern.surfaceStream {
+                InputThumbnail(context: context, stream: item.name)
+            } else {
+                // 模様は縮めると線が消えるので、絵でなく記号で示す
+                Image(systemName: item.isAvailable ? "checkerboard.rectangle" : "film.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(item.isAvailable ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .frame(width: InputThumbnail.size.width)
+            }
+            Text(item.title).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
         .foregroundStyle(item.isAvailable ? .primary : .secondary)
-        .help(item.isAvailable ? item.name : "\(item.name) (届いていない)")
+        .draggable(item.name)
+        .help(item.isAvailable ? item.title : "\(item.title) (届いていない)")
     }
 
     @ViewBuilder
@@ -90,7 +101,7 @@ struct HierarchyView: View {
             } else {
                 Text(layer.name).lineLimit(1)
                 if let stream = layer.surface?.stream {
-                    Text(stream).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(TestPattern.title(ofStream: stream)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }
             Spacer(minLength: 4)
@@ -150,6 +161,11 @@ struct HierarchyView: View {
                 session.deleteSelection()
             }
         }
+        if items.count == 1, case .input(let stream) = items.first {
+            Button("この映像の面を足す") { session.addSurface(showing: stream) }
+            Button("選んだ面に映す") { session.showOnSelectedSurfaces(stream) }
+                .disabled(session.selectedSurfaces.isEmpty)
+        }
         if items.isEmpty {
             Button("面を足す") { session.addSurface() }
             Button("マスクを足す") { session.addMask() }
@@ -176,6 +192,32 @@ struct HierarchyView: View {
         guard let id = renaming else { return }
         renaming = nil
         session.renameLayer(id, to: draftName)
+    }
+}
+
+/// 「入力」の行に出す、映像の小さな絵。
+private struct InputThumbnail: View {
+    let context: AppContext
+    let stream: String
+    /// 大きさ (point)。映像の縦横比はこの中に収める。
+    static let size = CGSize(width: 40, height: 24)
+
+    var body: some View {
+        let session = context.session
+        let stream = stream
+        // 一覧の小さな絵なので、動きが分かるだけの回数にとどめる
+        MetalCanvas(hub: context.hub, frameRate: 15) { size in
+            PaneScenes.input(
+                stream: stream,
+                viewport: Viewport(
+                    model: PaneScenes.inputModel(pixelSize: session.streamSizes[stream]), viewWidth: size.width,
+                    viewHeight: size.height))
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .clipShape(.rect(cornerRadius: 3))
+        // 行を掴んで引けるよう、絵の上の操作も行に渡す
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

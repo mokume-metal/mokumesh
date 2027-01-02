@@ -17,17 +17,12 @@ struct InputPane: View {
     @State private var grab = QuadGrab()
 
     var body: some View {
-        if let stream = session.inputStream {
-            canvas(stream: stream)
-        } else {
-            PanePlaceholder(
-                title: "映像が届いていません", systemImage: "film.stack",
-                description: "送り手 (mokume のスケッチや Syphon の送り手) を起こしてください。")
-        }
+        canvas(stream: session.inputStream)
     }
 
     private func canvas(stream: String) -> some View {
         let config = session.document.config
+        let title = TestPattern.title(ofStream: stream)
         let size = session.streamSizes[stream]
         let selected = session.selection.layers
         let surfaces = config.layers.compactMap(\.surface).filter { $0.stream == stream }
@@ -54,7 +49,7 @@ struct InputPane: View {
                         PaneDrawing.handle(at: Self.midpoint(corners[index], corners[(index + 1) % 4]), viewport, filled: false)
                     }
                 }
-                PaneDrawing.tag(size.map { "\(stream)  \(Int($0.width))×\(Int($0.height))" } ?? stream, selected: false)
+                PaneDrawing.tag(size.map { "\(title)  \(Int($0.width))×\(Int($0.height))" } ?? title, selected: false)
                     .padding(6)
             }
         } onTap: { point in

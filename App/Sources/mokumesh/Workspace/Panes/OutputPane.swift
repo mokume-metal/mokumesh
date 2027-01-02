@@ -8,10 +8,15 @@ import SwiftUI
 
 /// 出力のペイン。出力ごとに、出力の窓に映るもののプレビューを描き、出し方 (プレビューのみ /
 /// 別窓 / 全画面) と全画面の先の表示装置を切り替える。
+///
+/// モデルに合わせている間は、頂点の印を重ね、ドラッグと矢印キーで動かす。
 struct OutputPane: View {
     let context: AppContext
     /// 選択が出力を指していないときに見せる出力 (タブで選んだもの)。
     @State private var fallback: MappingConfig.OutputID?
+    /// ドラッグで掴んでいる頂点の印。
+    @State private var grab = CalibrationGrab()
+    @FocusState private var focused: Bool
 
     private var session: EditorSession { context.session }
 
@@ -22,7 +27,12 @@ struct OutputPane: View {
         case .output(let id): if let output = config.output(id) { return output }
         case .region(let id):
             if let output = config.outputID(containing: id).flatMap(config.output) { return output }
-        default: break
+        default:
+            if session.isCalibrating, let region = session.calibrationRegion,
+                let output = config.outputID(containing: region.id).flatMap(config.output)
+            {
+                return output
+            }
         }
         return fallback.flatMap(config.output) ?? config.outputs.first
     }
@@ -88,6 +98,7 @@ struct OutputPane: View {
     private func preview(_ output: MappingConfig.Output) -> some View {
         let id = output.id
         let selection = session.selection
+        let calibrating = session.isCalibrating ? session.calibrationRegion : nil
         return PaneCanvas(
             hub: context.hub,
             model: { [session = session] in
@@ -98,7 +109,8 @@ struct OutputPane: View {
                 session.document.config.output(id).map { output in
                     let content = session.content(for: output)
                     return PaneScenes.output(
-                        output, layers: content.layers, patterns: content.patterns, viewport: viewport)
+                        output, layers: content.layers, patterns: content.patterns, isBlended: content.isBlended,
+                        viewport: viewport)
                 }
             }
         ) { viewport in
@@ -122,8 +134,21 @@ struct OutputPane: View {
                     }
                     PaneDrawing.tag(region.name, selected: isSelected).offset(x: frame.x + 3, y: frame.y + 3)
                 }
+                if let calibrating, output.regions.contains(where: { $0.id == calibrating.id }) {
+                    CalibrationOverlay(
+                        outlines: context.hub.models.outlines(in: session.document.config), region: calibrating,
+                        marks: session.calibrationMarks(in: calibrating),
+                        frame: PaneScenes.regionFrame(calibrating, viewport: viewport))
+                }
             }
-        } onTap: { point in
+        }
+        .tapping { viewPoint, viewport in
+            focused = true
+            if let (_, mark) = calibrationMark(at: viewPoint, viewport, in: output.id) {
+                session.selectCalibrationVertex(mark.model)
+                return
+            }
+            guard let point = viewport.toModel(viewPoint) else { return }
             // プレビューのモデルの空間は表示装置の画素。領域の rect (0〜1) と比べる
             let model = PaneScenes.outputModel(output, displays: session.displays)
             let unit = Point(x: point.x / model.width, y: point.y / model.height)
@@ -135,7 +160,61 @@ struct OutputPane: View {
                 session.selection.select(.output(id))
             }
         }
+        .dragging(session.isCalibrating ? calibrationDrag(output.id) : nil)
+        .calibrationKeys(session, focused: $focused)
     }
+
+    // MARK: - モデルに合わせる
+
+    /// ペインの点で掴む、合わせている領域の印。
+    private func calibrationMark(
+        at viewPoint: Point, _ viewport: Viewport, in id: MappingConfig.OutputID
+    ) -> (region: MappingConfig.Region, mark: CalibrationMark)? {
+        guard session.isCalibrating, let region = session.calibrationRegion,
+            session.document.config.outputID(containing: region.id) == id
+        else { return nil }
+        let frame = PaneScenes.regionFrame(region, viewport: viewport)
+        return CalibrationMark.hit(
+            viewPoint, marks: session.calibrationMarks(in: region), position: { frame.point(at: $0) }
+        ).map { (region, $0) }
+    }
+
+    private func calibrationDrag(_ id: MappingConfig.OutputID) -> PaneDrag {
+        let grab = grab
+        let session = session
+        return PaneDrag(
+            began: { viewPoint, viewport, _ in
+                focused = true
+                guard let (region, mark) = calibrationMark(at: viewPoint, viewport, in: id) else { return false }
+                session.selectCalibrationVertex(mark.model)
+                grab.region = region.id
+                grab.start = mark.image
+                grab.width = viewport.model.width * region.rect.width
+                grab.height = viewport.model.height * region.rect.height
+                session.document.beginGesture(EditorSession.calibrationAction)
+                return true
+            },
+            changed: { delta in
+                guard let region = grab.region, grab.width > 0, grab.height > 0 else { return }
+                session.moveCalibrationVertex(
+                    in: region,
+                    to: Point(x: grab.start.x + delta.x / grab.width, y: grab.start.y + delta.y / grab.height))
+            },
+            ended: {
+                grab.region = nil
+                session.document.endGesture()
+            })
+    }
+}
+
+/// ドラッグで掴んでいる頂点の印。描き直しをまたいで覚える。
+private final class CalibrationGrab {
+    var region: MappingConfig.RegionID?
+    /// 始まりの位置 (領域の中で 0〜1)。
+    var start = Point(x: 0, y: 0)
+    /// 領域の大きさ (出力の画素)。
+    var width = 0.0
+    var height = 0.0
 }
 
 /// 全画面に出す先の表示装置を選ぶ。設定の参照が繋がっていなければ、その名前も並べる。

@@ -36,6 +36,8 @@ struct ProjectionImage {
 enum ProjectionExport {
     enum Failure: Error, Equatable {
         case noDevice
+        /// 重なりの重みの材料を、GPU のメモリに置けない。
+        case noMemory
         case notDrawn(MappingConfig.OutputID)
         case notWritten(String)
         /// 読めないモデルか、決まらない視点がある。
@@ -44,13 +46,13 @@ enum ProjectionExport {
 
     /// 出力を並びの順に `output-1.png` から書き、書いた場所を返す。フォルダは無ければ作る。
     ///
-    /// 映像には、映像ごとに番号と名前の付いたテスト用の模様を使う。
+    /// 映像には、映像ごとに番号と名前の付いたテスト用の模様を使う。面に貼った模様は、そのまま映す。
     ///
     /// - Parameter size: 絵の大きさ。`nil` なら、表示装置の無いときの出力のプレビューと同じ大きさ。
     static func write(_ config: MappingConfig, to folder: URL, size: PixelSize?) throws -> [URL] {
         guard let renderer = Renderer() else { throw Failure.noDevice }
-        let streams = Set(config.layers.compactMap { $0.surface?.stream }).sorted()
-        var patterns: [String: TestPattern.Spec] = [:]
+        var patterns = TestPattern.used(by: config.layers)
+        let streams = Set(config.layers.compactMap { $0.surface?.stream }).subtracting(patterns.keys).sorted()
         for (index, stream) in streams.enumerated() {
             patterns[stream] = TestPattern.Spec(width: 1920, height: 1080, number: index + 1, name: stream)
         }
@@ -59,6 +61,7 @@ enum ProjectionExport {
         library.update(config)
         let problems = library.problems + config.viewProblems
         guard problems.isEmpty else { throw Failure.notReady(problems) }
+        guard let blending = renderer.blending(for: config, models: library.models) else { throw Failure.noMemory }
 
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return try config.outputs.enumerated().map { index, output in
@@ -66,8 +69,8 @@ enum ProjectionExport {
             let picked = size ?? PixelSize(width: model.width, height: model.height)
             guard let width = Int(exactly: picked.width.rounded()), let height = Int(exactly: picked.height.rounded()),
                 let image = renderer.image(
-                    regions: output.regions, layers: config.layers, frames: frames, models: library.models, width: width,
-                    height: height)
+                    regions: output.regions, layers: config.layers, frames: frames, models: library.models,
+                    blending: blending, width: width, height: height)
             else { throw Failure.notDrawn(output.id) }
             let url = folder.appendingPathComponent("output-\(index + 1).png")
             guard let picture = image.cgImage,

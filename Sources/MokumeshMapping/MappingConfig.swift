@@ -303,11 +303,14 @@ public struct MappingConfig: Codable, Equatable, Sendable {
         public var keystone: [Point]
         /// 立体のモデルを映す視点。無ければ、この領域にモデルは映らない。
         public var view: View?
+        /// ほかのプロジェクタと重なる所を、合わせて 1 台分の明るさになるように弱めるか。切った領域は、
+        /// 重なりもそのままの明るさで映し、ほかの領域も数に入れない。
+        public var blend: Bool
 
         public init(
             id: RegionID = .unique(), name: String, rect: Rect = .unit,
             placement: Rect = Rect(x: 0, y: 0, width: 1920, height: 1080), keystone: [Point] = Quad.unit,
-            view: View? = nil
+            view: View? = nil, blend: Bool = true
         ) {
             self.id = id
             self.name = name
@@ -315,6 +318,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             self.placement = placement
             self.keystone = keystone
             self.view = view
+            self.blend = blend
         }
 
         /// `id` は書かれていなくてよい (読んだあとで `decode` が振る)。
@@ -326,6 +330,7 @@ public struct MappingConfig: Codable, Equatable, Sendable {
             placement = try container.decode(Rect.self, forKey: .placement)
             keystone = try container.decode([Point].self, forKey: .keystone)
             view = try container.decodeIfPresent(View.self, forKey: .view)
+            blend = try container.decodeIfPresent(Bool.self, forKey: .blend) ?? true
         }
 
         /// 台形補正の隅を 1 つ動かした領域。四角形が裏返る・潰れる・凹むなら `nil` (動かさない)。

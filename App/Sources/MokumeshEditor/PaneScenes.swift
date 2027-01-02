@@ -9,14 +9,19 @@ public struct RenderScene: Equatable, Sendable {
     public var regions: [MappingConfig.Region]
     public var layers: [MappingConfig.Layer]
     /// 層が使う、テスト用の模様の映像 (映像の名前 → 中身)。描く側が絵を作って映像に混ぜる。
+    /// 面に貼った模様は、層から求めて必ず入れる。
     public var patterns: [String: TestPattern.Spec]
+    /// 台の重なりをブレンドするか。
+    public var isBlended: Bool
 
     public init(
-        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:]
+        regions: [MappingConfig.Region], layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:],
+        isBlended: Bool = false
     ) {
         self.regions = regions
         self.layers = layers
-        self.patterns = patterns
+        self.patterns = patterns.merging(TestPattern.used(by: layers)) { given, _ in given }
+        self.isBlended = isBlended
     }
 }
 
@@ -33,6 +38,15 @@ public enum PaneScenes {
                 .init(id: .init("stage"), name: "stage", rect: viewport.normalized(viewport.modelFrame), placement: viewport.model)
             ],
             layers: config.layers)
+    }
+
+    /// モデルのペイン: 設定のモデルだけを、`view` から見て映す。
+    public static func model(_ config: MappingConfig, view: MappingConfig.View, viewport: Viewport) -> RenderScene {
+        RenderScene(
+            regions: [
+                .init(id: .init("model"), name: "model", rect: viewport.normalized(viewport.modelFrame), view: view)
+            ],
+            layers: config.layers.filter { $0.surface?.modelPath != nil })
     }
 
     /// 入力のペインで見せるモデルの範囲 (映像の画素)。大きさが分からなければ 16:9。
@@ -70,7 +84,7 @@ public enum PaneScenes {
     /// 出力のプレビュー: 出力の窓に映るものを、表示装置の範囲 (`viewport.model`) ごと縮めて映す。
     public static func output(
         _ output: MappingConfig.Output, layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec] = [:],
-        viewport: Viewport
+        isBlended: Bool = false, viewport: Viewport
     ) -> RenderScene {
         RenderScene(
             regions: output.regions.map { region in
@@ -78,7 +92,7 @@ public enum PaneScenes {
                 placed.rect = viewport.normalized(regionFrame(region, viewport: viewport))
                 return placed
             },
-            layers: layers, patterns: patterns)
+            layers: layers, patterns: patterns, isBlended: isBlended)
     }
 
     /// 領域が出力のプレビューの中で占める枠 (point)。

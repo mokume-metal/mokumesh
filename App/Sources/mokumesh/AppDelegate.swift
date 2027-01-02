@@ -30,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        var config = MappingConfig()
+        // 計測は設定で決めた出力だけを測るので、何も置かない
+        var config = arguments.measure == nil ? MappingConfig.newDocument() : MappingConfig()
         var configURL: URL?
         if let path = arguments.configPath {
             let url = URL(fileURLWithPath: path)
@@ -73,10 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.outputs = outputs
         session.observePlan { [unowned outputs] in outputs.reconcile() }
         document.observeChanges { [unowned hub, unowned context] old, new in
-            let problems = Self.problems(hub, old)
             hub.models.update(new)
-            let current = Self.problems(hub, new)
-            if current != problems, !current.isEmpty { context.status.message = current.joined(separator: " / ") }
             if old.channel != new.channel {
                 hub.startReceiver(channel: new.channel)
                 context.status.receiverError = hub.receiverError
@@ -96,7 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let error = hub.receiverError {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
         }
-        for problem in Self.problems(hub, config) { FileHandle.standardError.write(Data("\(problem)\n".utf8)) }
+        for problem in hub.models.problems + config.viewProblems {
+            FileHandle.standardError.write(Data("\(problem)\n".utf8))
+        }
 
         if isProduction {
             // 本番: 操作窓を出さずに、全部の出力を映す
@@ -106,6 +106,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 FileHandle.standardError.write(Data("見つからない表示装置: \(missing.joined(separator: ", "))\n".utf8))
             }
         } else {
+            // 計測では、測る映像のほかを取り込んで負荷を足さない
+            session.previewsInputs = arguments.measure == nil
             let workspace = WorkspaceWindowController(context: context)
             self.workspace = workspace
             workspace.showWindow(nil)
@@ -113,11 +115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         outputs.reconcile()
         NSApp.activate()
-    }
-
-    /// モデルが映らない訳 (読めないファイル・決まらない視点)。
-    private static func problems(_ hub: FrameHub, _ config: MappingConfig) -> [String] {
-        hub.models.problems + config.viewProblems
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -140,7 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func newDocument(_ sender: Any?) {
         guard let context, confirmDiscardingChanges(context, action: "新しくする") else { return }
-        context.document.replace(with: MappingConfig(channel: context.document.config.channel), fileURL: nil)
+        context.document.replace(with: .newDocument(channel: context.document.config.channel), fileURL: nil)
+        context.session.finishCalibration()
         context.status.message = nil
         workspace?.refreshTitle()
     }
@@ -152,8 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try context.document.load(from: url)
-            context.status.message = (["読み込んだ: \(url.lastPathComponent)"]
-                + Self.problems(context.hub, context.document.config)).joined(separator: " / ")
+            context.session.finishCalibration()
+            context.status.message = "読み込んだ: \(url.lastPathComponent)"
         } catch {
             context.status.message = "読み込めなかった: \(error)"
         }

@@ -27,6 +27,9 @@ struct PaneCanvas<Overlay: View>: View {
     /// ドラッグの間はモデルの範囲を始まりのまま保つか。
     private var freezesModel = false
     private var tapInView: ((_ viewPoint: Point, _ viewport: Viewport) -> Void)?
+    private var dropStream: ((_ stream: String, _ point: Point) -> Bool)?
+    /// 「入力」の節の映像が、ペインの上に引かれて来ているか。
+    @State private var isDropTarget = false
     /// ドラッグの途中か (`nil` は始まる前、`false` は何も掴めなかったドラッグ)。
     @State private var grabbed: Bool?
     /// ドラッグの間に保っているモデルの範囲。
@@ -45,8 +48,8 @@ struct PaneCanvas<Overlay: View>: View {
         self.onTap = onTap
     }
 
-    /// ドラッグで形を変える口を渡す。
-    func dragging(_ drag: PaneDrag) -> Self {
+    /// ドラッグで形を変える口を渡す。`nil` ならドラッグを受けない。
+    func dragging(_ drag: PaneDrag?) -> Self {
         var copy = self
         copy.drag = drag
         return copy
@@ -72,6 +75,13 @@ struct PaneCanvas<Overlay: View>: View {
     func tapping(_ handler: @escaping (_ viewPoint: Point, _ viewport: Viewport) -> Void) -> Self {
         var copy = self
         copy.tapInView = handler
+        return copy
+    }
+
+    /// 「入力」の節の映像が落とされたのを、落ちた点 (モデルの空間) と受ける。使わなければ `false` を返す。
+    func droppingStream(_ handler: @escaping (_ stream: String, _ point: Point) -> Bool) -> Self {
+        var copy = self
+        copy.dropStream = handler
         return copy
     }
 
@@ -117,6 +127,19 @@ struct PaneCanvas<Overlay: View>: View {
                 }
                 guard let onTap, let point = viewport.toModel(Point(x: location.x, y: location.y)) else { return }
                 onTap(point)
+            }
+            .overlay {
+                if isDropTarget {
+                    Rectangle().strokeBorder(PaneDrawing.selected, lineWidth: 3).allowsHitTesting(false)
+                }
+            }
+            .dropDestination(for: String.self) { streams, location in
+                guard let dropStream, let stream = streams.first,
+                    let point = viewport.toModel(Point(x: location.x, y: location.y))
+                else { return false }
+                return dropStream(stream, point)
+            } isTargeted: {
+                isDropTarget = $0 && dropStream != nil
             }
         }
     }
@@ -183,6 +206,8 @@ enum PaneDrawing {
     static let unselected = Color.white.opacity(0.55)
     static let projector = Color.cyan.opacity(0.6)
     static let keystone = Color.yellow
+    /// モデルに合わせる頂点の印。プロジェクタが映す印と同じ色にする。
+    static func calibration(selected: Bool) -> Color { selected ? .red : .yellow }
     /// マスクの輪郭の破線。
     static let maskDash = StrokeStyle(lineWidth: 1, dash: [6, 4])
 
@@ -195,6 +220,17 @@ enum PaneDrawing {
             .background(selected ? AnyShapeStyle(Self.selected) : AnyShapeStyle(.black.opacity(0.55)), in: .capsule)
             .foregroundStyle(.white)
             .lineLimit(1)
+            .fixedSize()
+    }
+
+    /// 頂点の印に添える札。映像の色に埋もれないよう、黒い地に載せる。
+    static func calibrationTag(_ text: String, selected: Bool) -> some View {
+        Text(text)
+            .font(.caption2.weight(.bold).monospacedDigit())
+            .foregroundStyle(calibration(selected: selected))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(.black.opacity(0.7), in: .capsule)
             .fixedSize()
     }
 

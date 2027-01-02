@@ -42,19 +42,27 @@ public struct SplitLoss: Equatable, Sendable {
     public var keystones: [String] = []
     /// モデルに合わせた視点を持つ領域の名前。
     public var views: [String] = []
+    /// ブレンドを切った領域の名前。
+    public var unblended: [String] = []
     /// ステージの上の並べ方 (のりしろを含む) を、出力の中の並びから変えたか。
     public var arrangement = false
     /// 手で付けた領域の名前。
     public var names: [String] = []
 
-    public init(keystones: [String] = [], views: [String] = [], arrangement: Bool = false, names: [String] = []) {
+    public init(
+        keystones: [String] = [], views: [String] = [], unblended: [String] = [], arrangement: Bool = false,
+        names: [String] = []
+    ) {
         self.keystones = keystones
         self.views = views
+        self.unblended = unblended
         self.arrangement = arrangement
         self.names = names
     }
 
-    public var isEmpty: Bool { keystones.isEmpty && views.isEmpty && !arrangement && names.isEmpty }
+    public var isEmpty: Bool {
+        keystones.isEmpty && views.isEmpty && unblended.isEmpty && !arrangement && names.isEmpty
+    }
 }
 
 extension MappingConfig.Output {
@@ -111,6 +119,7 @@ extension MappingConfig.Output {
         SplitLoss(
             keystones: regions.filter { $0.keystone != MappingConfig.Quad.unit }.map(\.name),
             views: regions.filter { $0.view != nil }.map(\.name),
+            unblended: regions.filter { !$0.blend }.map(\.name),
             arrangement: stageArea == nil,
             names: numberedNameBase == nil ? regions.map(\.name) : [])
     }

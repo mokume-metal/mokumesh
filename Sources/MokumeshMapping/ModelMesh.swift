@@ -28,6 +28,11 @@ public struct ModelMesh: Equatable, Sendable {
 
         public var center: SIMD3<Double> { (minimum + maximum) / 2 }
 
+        /// 2 つを覆う最小の箱。
+        public func union(_ other: Self) -> Self {
+            .init(minimum: simd_min(minimum, other.minimum), maximum: simd_max(maximum, other.maximum))
+        }
+
         /// 箱の 8 つの頂点。
         public var corners: [SIMD3<Double>] {
             (0..<8).map { index in
@@ -44,6 +49,10 @@ public struct ModelMesh: Equatable, Sendable {
     public let coordinates: [Point]
     /// 三角形。頂点を 3 つずつ並べる。1 つ以上ある。
     public let corners: [Corner]
+    /// `corners` の頂点ごとの、面の向き (長さ 1)。表裏は決まっていない。
+    ///
+    /// 折れ目では面ごとに分け、なめらかに続く所では隣の面とならす。
+    public let normals: [SIMD3<Double>]
     /// 三角形の外接箱。面に使わない頂点は含めない。
     public let bounds: Bounds
 
@@ -67,7 +76,35 @@ public struct ModelMesh: Equatable, Sendable {
         positions = reader.positions
         coordinates = reader.coordinates
         corners = reader.corners
+        normals = Self.normals(of: reader.corners, positions: reader.positions)
         self.bounds = bounds
+    }
+
+    private static func normals(of corners: [Corner], positions: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        // 長さが面積に比例する向き。大きい三角形ほど、ならしたときに効く
+        let faces = stride(from: 0, to: corners.count, by: 3).map { first in
+            let (a, b, c) = (
+                positions[corners[first].position], positions[corners[first + 1].position],
+                positions[corners[first + 2].position]
+            )
+            return simd_cross(b - a, c - a)
+        }
+        // 同じ位置の頂点は、番号が違っても 1 つと見る
+        var sharing: [SIMD3<Double>: [Int]] = [:]
+        for (index, corner) in corners.enumerated() { sharing[positions[corner.position], default: []].append(index / 3) }
+        return corners.enumerated().map { index, corner in
+            let own = faces[index / 3]
+            let size = simd_length(own)
+            // 面積の無い三角形は描かれない
+            guard size > 0 else { return SIMD3(0, 0, 1) }
+            let sum = sharing[positions[corner.position], default: []].reduce(into: SIMD3<Double>.zero) { sum, face in
+                let other = faces[face]
+                let along = simd_dot(own, other)
+                // 40 度を越えて折れる所を折れ目とみなす。頂点の回る向きがそろっていなくても、表をそろえて足す
+                if abs(along) >= size * simd_length(other) * 0.766 { sum += along < 0 ? -other : other }
+            }
+            return simd_normalize(sum)
+        }
     }
 }
 

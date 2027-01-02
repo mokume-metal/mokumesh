@@ -14,6 +14,8 @@ struct OutputScene: Sendable {
     var patterns: [String: SourceFrame] = [:]
     /// 面が使うモデル。面に書かれた場所で引く。
     var models: [String: RenderModel] = [:]
+    /// ほかの台と重なる所の重み。無ければ、そのままの明るさで映す。
+    var blending: Blending?
 }
 
 /// 1 回の更新のうち、出力 1 つに渡す分。
@@ -62,7 +64,8 @@ final class OutputLane: @unchecked Sendable {
                 renderer.draw(
                     regions: update.scene.regions, layers: update.scene.layers,
                     frames: update.frames.merging(update.scene.patterns) { _, pattern in pattern },
-                    models: update.scene.models, into: drawable, presented: presented)
+                    models: update.scene.models, blending: update.scene.blending, into: drawable,
+                    presented: presented)
             }
         }
     }

@@ -24,11 +24,14 @@ public final class EditorSession {
     public var selection = Selection() {
         didSet {
             if let stream = Self.stream(of: selection.primary, in: document.config) { lastInputStream = stream }
+            if let region = selectedRegion { lastRegion = region }
         }
     }
     public var paneLayout = PaneLayout()
-    /// 出力の窓に台形補正の 4 隅の目印を出し、ドラッグと矢印キーで動かせるようにする。
-    public var showsKeystoneHandles = false
+    /// 出力の窓に出し、ドラッグと矢印キーで動かせるようにする印。同時に出すのは 1 種類だけ。
+    public internal(set) var handles: OutputHandles?
+    /// モデルに合わせるとき、いま動かす頂点 (モデルの空間)。まだ点に加えていないこともある。
+    public internal(set) var calibrationVertex: Point3?
     /// テスト用の模様を出している出力。
     public private(set) var testPatterns: Set<MappingConfig.OutputID> = []
     /// 出力ごとの、望んだ出し方。
@@ -36,10 +39,17 @@ public final class EditorSession {
     public private(set) var displays: [DisplayInfo] = []
     /// 届いている映像 (専用の受け渡しと Syphon)。
     public private(set) var availableStreams: [String] = []
-    /// 映像ごとの絵の大きさ (画素)。1 枚でも届いたものだけ。
-    public private(set) var streamSizes: [String: PixelSize] = [:]
+    /// 映像ごとの絵の大きさ (画素)。1 枚でも届いたものと、面に貼るテスト用の模様。
+    public private(set) var streamSizes: [String: PixelSize] = [
+        TestPattern.surfaceStream: PixelSize(
+            width: Double(TestPattern.surfaceSpec.width), height: Double(TestPattern.surfaceSpec.height))
+    ]
+    /// 届いている映像を、面が使わないものも含めて「入力」の節に絵で見せるか。操作窓を出すときに入れる。
+    public var previewsInputs = false
     /// 入力のペインが最後に見せた映像。選択が映像から離れても、入力のペインはこれを見せ続ける。
     private var lastInputStream: String?
+    /// 最後に選んだ領域。選択が領域から離れても、モデルに合わせる領域はこれのまま変えない。
+    var lastRegion: MappingConfig.RegionID?
 
     /// 開いておくべき窓が変わったかもしれないときに呼ぶ。
     @ObservationIgnored private var planHandlers: [() -> Void] = []
@@ -68,6 +78,7 @@ public final class EditorSession {
     }
 
     public func setAvailableStreams(_ streams: [String]) {
+        let streams = streams.filter { !$0.hasPrefix(TestPattern.prefix) }
         guard streams != availableStreams else { return }
         availableStreams = streams
     }
@@ -85,16 +96,18 @@ public final class EditorSession {
         if shown { testPatterns.insert(output) } else { testPatterns.remove(output) }
     }
 
-    /// 出力に描くもの (層と、使う模様)。模様を出していれば、層は模様だけになる。
+    /// 出力に描くもの (層と、使う模様と、台の重なりをブレンドするか)。模様を出していれば、層は模様だけになる。
+    /// 模様は、重なりを合わせるために縁まで見えるよう、ブレンドしない。
     public func content(for output: MappingConfig.Output) -> (
-        layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec]
+        layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec], isBlended: Bool
     ) {
         let config = document.config
         guard testPatterns.contains(output.id), let index = config.outputIndex(output.id) else {
-            return (config.layers, [:])
+            return (config.layers, TestPattern.used(by: config.layers), true)
         }
         let before = config.outputs[..<index].reduce(0) { $0 + $1.regions.count }
-        return TestPattern.content(for: output, firstNumber: before + 1)
+        let (layers, patterns) = TestPattern.content(for: output, firstNumber: before + 1)
+        return (layers, patterns, false)
     }
 
     // MARK: - 出し方
@@ -154,11 +167,13 @@ public final class EditorSession {
     /// 入力の節に並べる映像 1 つ。
     public struct InputItem: Hashable, Sendable, Identifiable {
         public var name: String
-        /// いま届いているか。
+        /// いま使えるか (届いているか、面に貼るテスト用の模様)。
         public var isAvailable: Bool
         /// どれかの面が使っているか。
         public var isUsed: Bool
         public var id: String { name }
+        /// 画面に出す名前。
+        public var title: String { TestPattern.title(ofStream: name) }
 
         public init(name: String, isAvailable: Bool, isUsed: Bool) {
             self.name = name
@@ -167,28 +182,42 @@ public final class EditorSession {
         }
     }
 
-    /// 入力の節に並べる映像。届いているものを先に、面が使っているのに届いていないものを後に。
+    /// 入力の節に並べる映像。届いているもの、面が使っているのに届いていないもの、面に貼るテスト用の模様の順。
     public var inputItems: [InputItem] {
         let used = Set(document.config.streamsInUse)
         let available = availableStreams.map { InputItem(name: $0, isAvailable: true, isUsed: used.contains($0)) }
-        let missing = document.config.streamsInUse.filter { !availableStreams.contains($0) }
+        let pattern = TestPattern.surfaceStream
+        let missing = document.config.streamsInUse.filter { !availableStreams.contains($0) && $0 != pattern }
             .map { InputItem(name: $0, isAvailable: false, isUsed: true) }
-        return available + missing
+        return available + missing + [InputItem(name: pattern, isAvailable: true, isUsed: used.contains(pattern))]
     }
 
     /// 入力のペインが見せる映像。選んだ映像か、選んだ面の映像。どちらでもなければ、最後に見せた映像か
     /// 最初の映像。
-    public var inputStream: String? {
+    public var inputStream: String {
         if let stream = Self.stream(of: selection.primary, in: document.config) { return stream }
         let known = Set(inputItems.map(\.name))
         if let lastInputStream, known.contains(lastInputStream) { return lastInputStream }
-        return inputItems.first?.name
+        return inputItems.first?.name ?? TestPattern.surfaceStream
     }
 
-    /// 取り込む映像。見せている面が使う映像と、入力のペインが見せる映像。
+    /// 足した面に貼る映像。入力の節で選んだものか、入力のペインが見せている届いた映像。無ければ、届いている
+    /// 最初の映像。何も届いていなければ、黒いままにせずテスト用の模様を貼る。
+    var streamForNewSurface: String {
+        let usable = Set(availableStreams + [TestPattern.surfaceStream])
+        if case .input(let name) = selection.primary, usable.contains(name) { return name }
+        if availableStreams.contains(inputStream) { return inputStream }
+        return availableStreams.first ?? TestPattern.surfaceStream
+    }
+
+    /// 取り込む映像。見せている面が使う映像と、入力のペインが見せる映像。「入力」の節に絵を見せていれば、
+    /// 届いている映像のすべて。
     public var wantedStreams: Set<String> {
         var streams = Set(document.config.layers.compactMap { $0.surface.flatMap { $0.visible ? $0.stream : nil } })
-        if let inputStream { streams.insert(inputStream) }
+        streams.insert(inputStream)
+        if previewsInputs { streams.formUnion(availableStreams) }
+        // 模様は送り手から届かない
+        streams.remove(TestPattern.surfaceStream)
         return streams
     }
 
@@ -199,6 +228,14 @@ public final class EditorSession {
         default: nil
         }
     }
+}
+
+/// 出力の窓に出す印の種類。
+public enum OutputHandles: Hashable, Sendable {
+    /// 台形補正の 4 隅。
+    case keystone
+    /// モデルに合わせる頂点。
+    case calibration
 }
 
 /// 絵の大きさ (画素)。

@@ -42,7 +42,9 @@ struct ProjectionTests {
     /// 輪郭の真上に来た画素は、どちら側に転んでもよいので比べない。まわりの 4 点で重なる層が変わる画素を
     /// 輪郭と見なし、その数に上限を置く (比べる画素が減って通るのを避ける)。
     ///
-    /// - Parameter shown: 絵のどこかに出るはずの層の添字。設定の書き間違いで、何も映らないまま通るのを避ける。
+    /// - Parameters:
+    ///   - shown: 絵のどこかに出るはずの層の添字。設定の書き間違いで、何も映らないまま通るのを避ける。
+    ///   - blended: 領域の重なりをブレンドするか。
     private func check(
         regions: [MappingConfig.Region], layers: [MappingConfig.Layer], shown: Set<Int>,
         pictures: [String: Picture] = [
@@ -50,18 +52,22 @@ struct ProjectionTests {
             "other": Picture(route: .generated, width: 200, height: 160, swapped: true),
         ],
         projectors: [MappingConfig.RegionID: TestProjector] = [:], solids: [String: TestSolid] = [:],
-        sourceLocation: SourceLocation = #_sourceLocation
+        blended: Bool = false, sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         let renderer = try #require(Renderer(), sourceLocation: sourceLocation)
         let (width, height) = Self.size
+        let config = MappingConfig(
+            layers: layers, outputs: [.init(display: .init(name: "PJ", id: 0), regions: regions)])
+        let weights: Blending = try #require(renderer.blending(for: config, models: [:]))
         let image = try #require(
             renderer.image(
                 regions: regions, layers: layers, frames: try pictures.mapValues { try $0.frame(for: renderer) },
-                models: try solids.mapValues { try $0.model(for: renderer) }, width: width, height: height),
+                models: try solids.mapValues { try $0.model(for: renderer) }, blending: blended ? weights : nil,
+                width: width, height: height),
             sourceLocation: sourceLocation)
         let reference = ProjectionReference(
             regions: regions, layers: layers, pictures: pictures, width: width, height: height, projectors: projectors,
-            solids: solids)
+            solids: solids, blended: blended)
 
         var seen: Set<Int> = []
         var edges = 0
@@ -146,8 +152,8 @@ struct ProjectionTests {
             regions: [Self.region(keystone: Self.keystone)], layers: [Self.wall, mask, Self.box], shown: [0, 1, 2])
     }
 
-    @Test("1 つの出力を割った領域は、それぞれの受け持つ範囲と台形補正で映る")
-    func output_is_split_into_regions() throws {
+    @Test("1 つの出力を割った領域は、それぞれの受け持つ範囲と台形補正で映り、重なりはブレンドできる", arguments: [false, true])
+    func output_is_split_into_regions(blended: Bool) throws {
         let mask = MappingConfig.Layer.mask(
             .init(id: .init("mask"), name: "mask", inverted: true, points: Self.quad([(700, 380), (1250, 420), (960, 800)])))
         let regions = [
@@ -158,17 +164,17 @@ struct ProjectionTests {
                 rect: .init(x: 0.5, y: 0, width: 0.5, height: 1),
                 placement: .init(x: 860, y: 0, width: 1060, height: 1080)),
         ]
-        try check(regions: regions, layers: [Self.wall, Self.box, mask], shown: [0, 1, 2])
+        try check(regions: regions, layers: [Self.wall, Self.box, mask], shown: [0, 1, 2], blended: blended)
     }
 
-    @Test("画素に揃わない縁で割っても、領域の間に隙間も重なりもできない")
-    func regions_with_fractional_edges() throws {
+    @Test("画素に揃わない縁で割っても、領域の間に隙間も重なりもできない", arguments: [false, true])
+    func regions_with_fractional_edges(blended: Bool) throws {
         let regions = (0..<3).map { index in
             Self.region(
                 rect: .init(x: Double(index) / 3, y: 0, width: 1.0 / 3, height: 0.7),
                 placement: .init(x: Double(index) * 600, y: 0, width: 720, height: 1080))
         }
-        try check(regions: regions, layers: [Self.wall, Self.box], shown: [0, 1])
+        try check(regions: regions, layers: [Self.wall, Self.box], shown: [0, 1], blended: blended)
     }
 
     /// 台形補正を強く傾けると、受け持つ範囲の外の面は、投影の後ろ (同次座標の z が負) まで続く。
@@ -433,6 +439,25 @@ struct ProjectionTests {
             #expect(image.width == 320 && image.height == 180)
             #expect(image.colorSpace?.isWideGamutRGB == true)
         }
+    }
+
+    @Test("新規の設定を書き出すと、面に貼った模様が、番号でなく円の付いた絵のまま映る")
+    func new_document_is_exported_with_its_pattern() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mokumesh-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try ProjectionExport.write(.newDocument(), to: folder, size: PixelSize(width: 1920, height: 1080))
+        let file = try #require(files.first)
+        let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        // 中心 (960, 540)・半径 432 の円の、右上 30 度の点
+        let point = try #require(image.cropping(to: CGRect(x: 1334, y: 324, width: 1, height: 1)))
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = try #require(
+            CGContext(
+                data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(pixel[0] < 100 && pixel[1] > 200 && pixel[2] > 200, "円の色が違う: \(pixel)")
     }
 
     @Test("モデルの例も書き出せ、2 台とも箱が映る")

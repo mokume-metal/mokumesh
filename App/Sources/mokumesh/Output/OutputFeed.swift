@@ -34,11 +34,13 @@ final class OutputFeed {
 
     private func publish() {
         var scenes: [MappingConfig.OutputID: OutputScene] = [:]
-        for output in session.document.config.outputs {
+        let config = session.document.config
+        hub.updateBlending(config)
+        for output in config.outputs {
             let content = session.content(for: output)
             scenes[output.id] = OutputScene(
                 regions: output.regions, layers: content.layers, patterns: hub.patternFrames(for: content.patterns),
-                models: hub.models.models)
+                models: hub.models.models, blending: content.isBlended ? hub.blending : nil)
         }
         hub.wanted = session.wantedStreams
         hub.loop.setScenes(scenes)

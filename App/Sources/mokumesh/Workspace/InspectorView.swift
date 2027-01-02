@@ -74,7 +74,9 @@ private struct LayerInspector: View {
                         "映像",
                         selection: Binding(get: { surface.stream }, set: { session.setStream($0, for: surface.id) })
                     ) {
-                        ForEach(streamChoices(surface.stream), id: \.self) { Text($0).tag($0) }
+                        ForEach(streamChoices(surface.stream), id: \.self) {
+                            Text(TestPattern.title(ofStream: $0)).tag($0)
+                        }
                     }
                 }
                 Section("切り取り (映像の中で 0〜1)") { QuadRows(points: surface.input, digits: 3) }
@@ -87,7 +89,7 @@ private struct LayerInspector: View {
                     } header: {
                         Text("モデル")
                     } footer: {
-                        Text("設定に視点 (view) を書いた領域に映ります。ステージには出ません。")
+                        Text("ツールバーの「モデル合わせ」で頂点を合わせたプロジェクタに映ります。ステージには出ません。")
                     }
                 }
             }
@@ -221,6 +223,7 @@ extension SplitLoss {
         var lines: [String] = []
         if !keystones.isEmpty { lines.append("・台形補正: \(keystones.joined(separator: "、"))") }
         if !views.isEmpty { lines.append("・モデルに合わせた視点: \(views.joined(separator: "、"))") }
+        if !unblended.isEmpty { lines.append("・ブレンドを切った設定: \(unblended.joined(separator: "、"))") }
         if arrangement { lines.append("・ステージの上の並べ方とのりしろ") }
         if !names.isEmpty { lines.append("・プロジェクタの名前: \(names.joined(separator: "、"))") }
         return (lines + ["", "割った後でも「取り消す」で元に戻せます。"]).joined(separator: "\n")
@@ -244,7 +247,17 @@ private struct RegionInspector: View {
                 }
             }
             Section("受け持つ範囲 (ステージの画素)") { RectRows(rect: region.placement, digits: 0) }
+            CalibrationSection(session: session, region: region)
             OverlapSection(session: session, region: region.id)
+            Section {
+                Toggle(
+                    "重なりをブレンドする",
+                    isOn: Binding(get: { region.blend }, set: { session.setBlend($0, for: region.id) }))
+            } header: {
+                Text("ブレンド")
+            } footer: {
+                Text("ほかのプロジェクタと重なる所を、合わせて 1 台分の明るさにします。切ると、重なりもそのままの明るさで映します。")
+            }
             Section("表示装置の中の位置 (0〜1)") { RectRows(rect: region.rect, digits: 3) }
             Section("台形補正 (領域の中で 0〜1)") {
                 QuadRows(points: region.keystone, digits: 3)
@@ -253,6 +266,68 @@ private struct RegionInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 領域の視点を、モデルの頂点に合わせる。点ごとのずれと、あと何が要るかを出す。
+private struct CalibrationSection: View {
+    let session: EditorSession
+    let region: MappingConfig.Region
+
+    var body: some View {
+        let marks = session.calibrationMarks(in: region)
+        let hasModel = session.document.config.layers.contains { $0.surface?.modelPath != nil }
+        if hasModel || region.view != nil {
+            Section {
+                Toggle(
+                    "頂点を合わせる",
+                    isOn: Binding(get: { session.isCalibrating }, set: { session.isCalibrating = $0 }))
+                ForEach(marks.filter { $0.isPlaced || session.isCalibrating }, id: \.number) { mark in
+                    row(mark)
+                }
+                if region.view != nil {
+                    Button("視点を消す", role: .destructive) { session.resetView(region.id) }
+                }
+            } header: {
+                Text("モデルに合わせる")
+            } footer: {
+                Text(session.calibrationGuide(for: region))
+            }
+        }
+    }
+
+    private func row(_ mark: CalibrationMark) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                session.isCalibrating = true
+                session.selectCalibrationVertex(mark.model)
+            } label: {
+                HStack(spacing: 6) {
+                    Text("\(mark.number)")
+                        .foregroundStyle(mark.isSelected ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    Text(Self.coordinates(mark.model)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text(mark.isPlaced ? mark.error.map(EditorSession.pixels) ?? "—" : "動かすと決まる")
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fontWeight(mark.isSelected ? .semibold : .regular)
+            .help("この頂点を選ぶ")
+            if mark.isPlaced {
+                Button("消す", systemImage: "minus.circle") { session.removeCalibrationPoint(mark.model, in: region.id) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("この頂点の対応を消す")
+            }
+        }
+        .monospacedDigit()
+    }
+
+    private static func coordinates(_ point: Point3) -> String {
+        [point.x, point.y, point.z].map { $0.formatted(.number.precision(.significantDigits(1...4)).grouping(.never)) }
+            .joined(separator: ", ")
     }
 }
 
@@ -335,9 +410,13 @@ private struct InputInspector: View {
         let users = session.document.config.layers.compactMap(\.surface).filter { $0.stream == name }
         Form {
             Section("映像") {
-                LabeledContent("名前") { Text(name).textSelection(.enabled) }
-                LabeledContent("来た道", value: SyphonSources.isSyphon(name) ? "Syphon" : "専用の受け渡し")
-                LabeledContent("状態", value: item?.isAvailable == true ? "届いている" : "届いていない")
+                LabeledContent("名前") { Text(TestPattern.title(ofStream: name)).textSelection(.enabled) }
+                if name == TestPattern.surfaceStream {
+                    LabeledContent("来た道", value: "mokumesh に内蔵")
+                } else {
+                    LabeledContent("来た道", value: SyphonSources.isSyphon(name) ? "Syphon" : "専用の受け渡し")
+                    LabeledContent("状態", value: item?.isAvailable == true ? "届いている" : "届いていない")
+                }
                 if let size = session.streamSizes[name] {
                     LabeledContent("大きさ", value: "\(Int(size.width))×\(Int(size.height))")
                 }
