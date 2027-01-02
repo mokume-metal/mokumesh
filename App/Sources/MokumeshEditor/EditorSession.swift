@@ -39,7 +39,18 @@ public final class EditorSession {
     public private(set) var displays: [DisplayInfo] = []
     /// 届いている映像 (専用の受け渡しと Syphon)。
     public private(set) var availableStreams: [String] = []
-    /// 映像ごとの絵の大きさ (画素)。1 枚でも届いたものと、面に貼るテスト用の模様。
+    /// 走っている mokume の作品 (`RunningSketches.swift`)。
+    public internal(set) var sketches: [RunningSketch] = []
+    /// 知らない形式で名乗っている作品の数。
+    public internal(set) var unsupportedSketchCount = 0
+    /// 作品を指す映像それぞれの、走っている作品と照らした結果。面が使う映像と、走っている作品の分だけある。
+    public internal(set) var sketchMatches: [String: SketchMatch] = [:]
+    public internal(set) var sketchLinks: [String: SketchLinkState] = [:]
+    /// 設定に無い作品に振った、映像の名前。
+    var workStreams: [MappingConfig.Work: String] = [:]
+    /// 映像ごとに、最後に繋ぐと決めた `RunningSketch.id`。同じ作品が増えても、繋ぎ替えないために覚える。
+    @ObservationIgnored var chosenSketches: [String: String] = [:]
+    /// 映像ごとの絵の大きさ (画素)。1 枚でも届いたもの・走っている作品・面に貼るテスト用の模様。
     public private(set) var streamSizes: [String: PixelSize] = [
         TestPattern.surfaceStream: PixelSize(
             width: Double(TestPattern.surfaceSpec.width), height: Double(TestPattern.surfaceSpec.height))
@@ -63,8 +74,10 @@ public final class EditorSession {
         self.policy = policy
         self.displays = displays
         syncModes()
+        document.completeChanges { [weak self] in self?.recordWorks(in: &$0) }
         document.observeChanges { [weak self] _, new in
             guard let self else { return }
+            syncSketches()
             selection = selection.pruned(against: new)
             let patterns = testPatterns.filter { new.output($0) != nil }
             if patterns != testPatterns { testPatterns = patterns }
@@ -82,12 +95,14 @@ public final class EditorSession {
     }
 
     public func setAvailableStreams(_ streams: [String]) {
-        let streams = streams.filter { !$0.hasPrefix(TestPattern.prefix) }
+        let streams = streams.filter { !$0.hasPrefix(TestPattern.prefix) && !MappingConfig.isWorkStream($0) }
         guard streams != availableStreams else { return }
         availableStreams = streams
     }
 
     public func setStreamSize(_ size: PixelSize?, for stream: String) {
+        // 繋いでいない作品でも、走っていれば大きさは分かっている
+        let size = size ?? sketchMatches[stream]?.listedSize
         guard streamSizes[stream] != size else { return }
         streamSizes[stream] = size
     }
@@ -183,21 +198,36 @@ public final class EditorSession {
         public var isUsed: Bool
         public var id: String { name }
         /// 画面に出す名前。
-        public var title: String { TestPattern.title(ofStream: name) }
+        public var title: String
 
-        public init(name: String, isAvailable: Bool, isUsed: Bool) {
+        public init(name: String, isAvailable: Bool, isUsed: Bool, title: String? = nil) {
             self.name = name
             self.isAvailable = isAvailable
             self.isUsed = isUsed
+            self.title = title ?? TestPattern.title(ofStream: name)
         }
+
+        /// 来た道。「入力」の節の見出しになる。
+        public var route: InputRoute { InputRoute(stream: name) }
     }
 
-    /// 入力の節に並べる映像。届いているもの、面が使っているのに届いていないもの、面に貼るテスト用の模様の順。
+    /// 入力の節に並べる映像。mokume の作品、ほかの届いているもの、面が使っているのに届いていないもの、面に
+    /// 貼るテスト用の模様の順。
     public var inputItems: [InputItem] {
         let used = Set(document.config.streamsInUse)
-        let available = availableStreams.map { InputItem(name: $0, isAvailable: true, isUsed: used.contains($0)) }
+        let sketches = sketchMatches.map { stream, match in
+            let isRunning = if case .running = match { true } else { false }
+            return InputItem(
+                name: stream, isAvailable: isRunning, isUsed: used.contains(stream), title: title(ofStream: stream))
+        }
+        // 走っていないものは、走っているものの後に
+        let running = sketches.sorted {
+            ($0.isAvailable ? 0 : 1, $0.title, $0.name) < ($1.isAvailable ? 0 : 1, $1.title, $1.name)
+        }
+        let available = running + availableStreams.map { InputItem(name: $0, isAvailable: true, isUsed: used.contains($0)) }
         let pattern = TestPattern.surfaceStream
-        let missing = document.config.streamsInUse.filter { !availableStreams.contains($0) && $0 != pattern }
+        let listed = Set(available.map(\.name))
+        let missing = document.config.streamsInUse.filter { !listed.contains($0) && $0 != pattern }
             .map { InputItem(name: $0, isAvailable: false, isUsed: true) }
         return available + missing + [InputItem(name: pattern, isAvailable: true, isUsed: used.contains(pattern))]
     }
@@ -214,21 +244,26 @@ public final class EditorSession {
     /// 足した面に貼る映像。入力の節で選んだものか、入力のペインが見せている届いた映像。無ければ、届いている
     /// 最初の映像。何も届いていなければ、黒いままにせずテスト用の模様を貼る。
     var streamForNewSurface: String {
-        let usable = Set(availableStreams + [TestPattern.surfaceStream])
-        if case .input(let name) = selection.primary, usable.contains(name) { return name }
-        if availableStreams.contains(inputStream) { return inputStream }
-        return availableStreams.first ?? TestPattern.surfaceStream
+        let arriving = inputItems.filter(\.isAvailable).map(\.name).filter { $0 != TestPattern.surfaceStream }
+        // 選んだ映像なら、どの作品を映すかがまだ決まっていなくても貼る
+        if case .input(let name) = selection.primary,
+            arriving.contains(name) || name == TestPattern.surfaceStream || sketchMatches[name] != nil
+        {
+            return name
+        }
+        if arriving.contains(inputStream) { return inputStream }
+        return arriving.first ?? TestPattern.surfaceStream
     }
 
-    /// 取り込む映像。見せている面が使う映像と、入力のペインが見せる映像。「入力」の節に絵を見せていれば、
-    /// 届いている映像のすべて。
+    /// 専用の受け渡しと Syphon から取り込む映像。見せている面が使う映像と、入力のペインが見せる映像。
+    /// 「入力」の節に絵を見せていれば、届いている映像のすべて。作品を指す映像は `sketchTargets` が持つ。
     public var wantedStreams: Set<String> {
         var streams = Set(document.config.layers.compactMap { $0.surface.flatMap { $0.visible ? $0.stream : nil } })
         streams.insert(inputStream)
         if previewsInputs { streams.formUnion(availableStreams) }
         // 模様は送り手から届かない
         streams.remove(TestPattern.surfaceStream)
-        return streams
+        return streams.filter { !MappingConfig.isWorkStream($0) }
     }
 
     private static func stream(of item: ItemID?, in config: MappingConfig) -> String? {
@@ -236,6 +271,30 @@ public final class EditorSession {
         case .input(let name): name
         case .layer(let id): config.layer(id)?.surface?.stream
         default: nil
+        }
+    }
+}
+
+/// 映像の来た道。並びは「入力」の節の見出しの順 (ADR-0004 決定 1)。
+public enum InputRoute: CaseIterable, Hashable, Sendable {
+    case sketch, syphon, link, builtIn
+
+    public static let syphonPrefix = "syphon:"
+
+    public init(stream: String) {
+        self =
+            if MappingConfig.isWorkStream(stream) { .sketch }
+            else if stream.hasPrefix(Self.syphonPrefix) { .syphon }
+            else if stream.hasPrefix(TestPattern.prefix) { .builtIn }
+            else { .link }
+    }
+
+    public var title: String {
+        switch self {
+        case .sketch: "mokume の作品"
+        case .syphon: "Syphon"
+        case .link: "専用の受け渡し"
+        case .builtIn: "mokumesh に内蔵"
         }
     }
 }

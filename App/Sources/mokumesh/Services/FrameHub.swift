@@ -27,6 +27,12 @@ final class FrameHub {
     private let patterns: TestPatternTextures?
     private lazy var clock = DisplayClock { [loop = self.loop] screen, time in loop.refreshed(screen, at: time) }
     private(set) var receiver: LinkReceiver?
+    /// 走っている mokume の作品への接続。
+    private let sketches = SketchConnections()
+    /// 最後に読んだ目録。
+    private var listing = SketchListing()
+    /// 繋ぐ作品 (映像の名前 → 作品の `serviceName`)。
+    private var sketchTargets: [String: String] = [:]
     /// 受け手を起こせなかったときの訳。
     private(set) var receiverError: String?
 
@@ -43,6 +49,10 @@ final class FrameHub {
     }
     /// 映像の一覧が変わった。
     var onStreamsChanged: ([String]) -> Void = { _ in }
+    /// 走っている作品の一覧が変わった。
+    var onSketchesChanged: (SketchListing) -> Void = { _ in }
+    /// 作品との接続の様子。見回りのたびに呼ぶ。
+    var onSketchLinks: ([String: SketchReceiver.State]) -> Void = { _ in }
     /// 映像の絵の大きさが変わった (初めて届いた・送り手が大きさを変えた・届かなくなった)。
     var onSizeChanged: (String, PixelSize?) -> Void = { _, _ in }
 
@@ -61,7 +71,7 @@ final class FrameHub {
         syphon = renderer.map { SyphonSources(device: $0.device) }
         let sizeRelay = SizeRelay()
         if let renderer, let syphon {
-            let intake = FrameIntake(renderer: renderer, syphon: syphon) { changes in
+            let intake = FrameIntake(renderer: renderer, syphon: syphon, sketches: sketches) { changes in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         for (stream, size) in changes { sizeRelay.hub?.onSizeChanged(stream, size) }
@@ -103,10 +113,41 @@ final class FrameHub {
     func watchStreams() {
         streamTimer?.invalidate()
         streamTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.publishStreams() }
+            MainActor.assumeIsolated {
+                self?.publishStreams()
+                self?.watchSketches()
+            }
         }
         publishStreams()
+        watchSketches()
     }
+
+    // MARK: - 走っている作品
+
+    /// 目録を読み直し、止まった接続を確かめる。
+    private func watchSketches() {
+        let found = SketchListing.read()
+        if found != listing {
+            listing = found
+            onSketchesChanged(found)
+        }
+        updateSketches()
+    }
+
+    /// 作品を繋ぐ先をそろえる。
+    func connectSketches(_ targets: [String: String]) {
+        guard targets != sketchTargets else { return }
+        sketchTargets = targets
+        updateSketches()
+    }
+
+    private func updateSketches() {
+        let entries = Dictionary(listing.entries.map { ($0.serviceName, $0) }) { first, _ in first }
+        sketches.connect(sketchTargets.compactMapValues { entries[$0] })
+        onSketchLinks(sketches.states)
+    }
+
+    // MARK: - 一覧
 
     /// 映せる映像。専用の受け渡しの映像と、Syphon の送り手 (`syphon:` で始まる)。
     var streams: [String] { (receiver?.streams ?? []).sorted() + (syphon?.streams ?? []) }

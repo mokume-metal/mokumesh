@@ -372,9 +372,10 @@ extension Blending {
             return { float4(0, 0, 0, sum > 0 ? mine / sum : 1) };
         }
 
-        // 重ね終えた絵に重みを掛けて drawable へ書き、次の領域のために絵を空に戻す
+        // 重ね終えた絵に重みを掛けて drawable へ書き、次の領域のために絵を空に戻す。作品の絵は 1 を超えうる。
+        // 重みの後で切ると、重なりだけが合わせて 1 を超えて明るい帯になるので、先に切る
         fragment Finished blendFragment(float4 picture [[color(1)]]) {
-            return { float4(picture.rgb * picture.a, 1), float4(0) };
+            return { float4(saturate(picture.rgb) * picture.a, 1), float4(0) };
         }
         """
 }

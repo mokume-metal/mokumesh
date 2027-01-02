@@ -3,6 +3,7 @@
 
 import Foundation
 import Metal
+import MokumeshEditor
 import MokumeshLink
 import Syphon
 
@@ -13,7 +14,7 @@ import Syphon
 /// 回っている必要がある (アプリでは回っている)。一覧と、送り手に繋ぐ `SyphonMetalClient` は Syphon が
 /// 錠で守っているので、main thread の外から使ってよい。
 final class SyphonSources: @unchecked Sendable {
-    static let prefix = "syphon:"
+    static let prefix = InputRoute.syphonPrefix
 
     private let device: any MTLDevice
     /// 触るのは取り込む thread (`pull`) だけ。

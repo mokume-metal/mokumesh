@@ -44,17 +44,19 @@ struct BlendProjectionTests {
     }
 
     /// 全部の面に白を映したときの、台ごとの像。
+    ///
+    /// - Parameter level: 白の明るさ (線形)。作品の絵は 1 を超えうる。
     private static func lights(
-        _ config: MappingConfig, width: Int, height: Int, solids: [String: TestSolid] = [:]
+        _ config: MappingConfig, width: Int, height: Int, solids: [String: TestSolid] = [:], level: Float16 = 1
     ) throws -> [Light] {
         let renderer = try #require(Renderer(targetFormat: .rgba16Float))
         let texel = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba8Unorm_srgb, width: 1, height: 1, mipmapped: false)
+            pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
         texel.usage = .shaderRead
         let white = try #require(renderer.device.makeTexture(descriptor: texel))
         white.replace(
-            region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 255, count: 4),
-            bytesPerRow: 4)
+            region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [level, level, level, 1],
+            bytesPerRow: 8)
         let frames = ["main": SourceFrame(generated: white)]
         let models = try solids.mapValues { try $0.model(for: renderer) }
         let blending = try #require(renderer.blending(for: config, models: models))
@@ -114,6 +116,14 @@ struct BlendProjectionTests {
         let worst = total.values.map { abs($0.sum - 1) }.max() ?? 1
         #expect(worst <= 0.001, "1 からの差の最大 \(worst)")
         #expect(total.values.map(\.count).max() == min(grid.columns, 2) * min(grid.rows, 2))
+    }
+
+    @Test("1 を超える明るさの絵でも、重なりだけが明るくならない")
+    func bright_picture_has_no_bright_band() throws {
+        let regions = Self.grid(2, 2)
+        let lights = try Self.lights(Self.config(regions), width: 240, height: 135, level: 3)
+        let worst = Self.total(regions, lights).values.map { abs($0.sum - 1) }.max() ?? 1
+        #expect(worst <= 0.001, "1 からの差の最大 \(worst)")
     }
 
     @Test("重みは、ほかの台が照らす縁で 0 になり、途中で段が付かない")

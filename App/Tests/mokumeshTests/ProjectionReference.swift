@@ -19,7 +19,7 @@ import simd
 struct Picture {
     /// 映像が来た道。道ごとに `Renderer` の読み方が違う (`Renderer` の冒頭の表)。
     enum Route: CaseIterable {
-        case generated, link, syphon
+        case generated, link, syphon, sketch
     }
 
     let route: Route
@@ -88,6 +88,7 @@ struct Picture {
     @MainActor
     func frame(for renderer: Renderer) throws -> SourceFrame {
         if route == .link { return try linkFrame(for: renderer) }
+        if route == .sketch { return try sketchFrame(for: renderer) }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: route == .syphon ? .rgba8Unorm : .rgba8Unorm_srgb, width: width, height: height,
             mipmapped: false)
@@ -103,6 +104,28 @@ struct Picture {
             region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: pixels, bytesPerRow: width * 4)
         return route == .syphon
             ? SourceFrame(syphon: texture, arrivedHostTime: 0) : SourceFrame(generated: texture)
+    }
+
+    /// 作品の絵と同じ形 (線形の半精度・乗算済み) の 1 枚。繋ぎ方は `SketchTests` が確かめる。
+    @MainActor
+    private func sketchFrame(for renderer: Renderer) throws -> SourceFrame {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+        descriptor.usage = .shaderRead
+        let texture = try #require(renderer.device.makeTexture(descriptor: descriptor))
+        var pixels: [SIMD4<Float16>] = []
+        for y in 0..<height {
+            for x in 0..<width {
+                let value = stored(x, y)
+                let color = Self.decoded(
+                    SIMD4(Double(value.x), Double(value.y), Double(value.z), Double(value.w)) / 255)
+                pixels.append(SIMD4(Float16(color.x), Float16(color.y), Float16(color.z), Float16(color.w)))
+            }
+        }
+        texture.replace(
+            region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: pixels, bytesPerRow: width * 8)
+        // 読み方 (乗算済み・1 行目が上端・曲線なし) は、アプリが作った絵と同じ
+        return SourceFrame(generated: texture)
     }
 
     /// 専用の受け渡しを、同じプロセスの送り手と受け手の間で 1 枚通す。

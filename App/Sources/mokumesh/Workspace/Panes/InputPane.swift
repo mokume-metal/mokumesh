@@ -22,7 +22,7 @@ struct InputPane: View {
 
     private func canvas(stream: String) -> some View {
         let config = session.document.config
-        let title = TestPattern.title(ofStream: stream)
+        let title = session.title(ofStream: stream)
         let size = session.streamSizes[stream]
         let selected = session.selection.layers
         let surfaces = config.layers.compactMap(\.surface).filter { $0.stream == stream }

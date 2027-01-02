@@ -74,10 +74,12 @@ private struct LayerInspector: View {
                         "映像",
                         selection: Binding(get: { surface.stream }, set: { session.setStream($0, for: surface.id) })
                     ) {
-                        ForEach(streamChoices(surface.stream), id: \.self) {
-                            Text(TestPattern.title(ofStream: $0)).tag($0)
+                        ForEach(streamChoices(surface.stream), id: \.self) { stream in
+                            let title = session.title(ofStream: stream)
+                            Text(session.detail(ofStream: stream).map { "\(title) — \($0)" } ?? title).tag(stream)
                         }
                     }
+                    SketchNotice(session: session, stream: surface.stream)
                 }
                 Section("切り取り (映像の中で 0〜1)") { QuadRows(points: surface.input, digits: 3) }
                 switch surface.shape {
@@ -410,13 +412,19 @@ private struct InputInspector: View {
         let users = session.document.config.layers.compactMap(\.surface).filter { $0.stream == name }
         Form {
             Section("映像") {
-                LabeledContent("名前") { Text(TestPattern.title(ofStream: name)).textSelection(.enabled) }
-                if name == TestPattern.surfaceStream {
-                    LabeledContent("来た道", value: "mokumesh に内蔵")
-                } else {
-                    LabeledContent("来た道", value: SyphonSources.isSyphon(name) ? "Syphon" : "専用の受け渡し")
-                    LabeledContent("状態", value: item?.isAvailable == true ? "届いている" : "届いていない")
+                LabeledContent("名前") { Text(session.title(ofStream: name)).textSelection(.enabled) }
+                LabeledContent("来た道", value: InputRoute(stream: name).title)
+                if case .running(let sketch) = session.sketchMatches[name] {
+                    LabeledContent("作品名", value: sketch.work.sketch)
+                    LabeledContent("場所") {
+                        Text(sketch.work.place.label).lineLimit(2).truncationMode(.head).textSelection(.enabled)
+                    }
+                    LabeledContent("pid") { Text(String(sketch.pid)).monospacedDigit().textSelection(.enabled) }
                 }
+                if name != TestPattern.surfaceStream {
+                    LabeledContent("状態", value: state(isAvailable: item?.isAvailable == true))
+                }
+                SketchNotice(session: session, stream: name)
                 if let size = session.streamSizes[name] {
                     LabeledContent("大きさ", value: "\(Int(size.width))×\(Int(size.height))")
                 }
@@ -430,9 +438,41 @@ private struct InputInspector: View {
         }
         .formStyle(.grouped)
     }
+
+    private func state(isAvailable: Bool) -> String {
+        guard isAvailable else { return "届いていない" }
+        guard MappingConfig.isWorkStream(name) else { return "届いている" }
+        switch session.sketchLinks[name] {
+        case .connected: return "届いている"
+        case .connecting: return "繋いでいる"
+        case .failed: return "受けられない"
+        case nil: return "走っている"
+        }
+    }
 }
 
 // MARK: - 部品
+
+/// 作品が届かない訳と、選べる作品。届いていれば何も出さない。
+private struct SketchNotice: View {
+    let session: EditorSession
+    let stream: String
+
+    var body: some View {
+        if let problem = session.problem(ofStream: stream) {
+            Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout)
+                .symbolRenderingMode(.multicolor)
+            ForEach(session.sketchMatches[stream]?.choices ?? []) { sketch in
+                LabeledContent {
+                    Button("これを映す") { session.chooseSketch(sketch.id, for: stream) }
+                } label: {
+                    Text(sketch.displayName)
+                    Text(sketch.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.head)
+                }
+            }
+        }
+    }
+}
 
 /// 確定 (return・別の欄へ移る) したときにだけ値を送る欄。打つたびに取り消しを積まない。
 private struct CommitTextField: View {

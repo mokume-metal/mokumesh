@@ -29,6 +29,7 @@ import simd
 /// | 来た道 | 読み方 | alpha | 1 行目 |
 /// | --- | --- | --- | --- |
 /// | 専用の受け渡し | 面を `rgba8Unorm_srgb` で読む (線形で補間される) | straight なので黒の上へ `rgb × a` | 絵の上端 |
+/// | mokume の作品 | 面を `rgba16Float` で読む (初めから線形の Display P3。1 を超えうる) | 乗算済みなのでそのまま | 絵の上端 |
 /// | Syphon | そのまま読み、断片で sRGB の曲線を外す | 乗算済み (Syphon の慣習) なので `rgb` をそのまま | 絵の下端 (Syphon の規約) なので、読むときに上下を返す |
 ///
 /// どの thread から描いてもよい。出力ごとの列 (`OutputLane`) と、ペインの main thread が同時に描く。
@@ -665,6 +666,15 @@ final class Renderer: @unchecked Sendable {
             reused.textures[id] = texture
         }
         return texture
+    }
+
+    /// 作品の面を、半精度の texture に包む。値は線形の Display P3 で、層を重ねる絵と同じなので変換しない。
+    func texture(for frame: SketchFrame) -> (any MTLTexture)? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float, width: frame.size.width, height: frame.size.height, mipmapped: false)
+        descriptor.usage = .shaderRead
+        descriptor.storageMode = .shared
+        return device.makeTexture(descriptor: descriptor, iosurface: frame.surface, plane: 0)
     }
 
     private static let shaderSource = """

@@ -53,8 +53,8 @@ struct StreamSurfaceTests {
     @Test("大きさのまだ分からない映像は、16:9 とみなして置く")
     func unknown_size_is_wide() throws {
         let (session, _) = session([:])
-        session.setAvailableStreams(["mokume:work/main"])
-        try #require(session.addSurface(showing: "mokume:work/main") != nil)
+        session.setAvailableStreams(["front"])
+        try #require(session.addSurface(showing: "front") != nil)
         #expect(session.document.config.layers.last?.surface?.corners == corners(480, 270, 960, 540))
     }
 
