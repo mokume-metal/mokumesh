@@ -1,0 +1,85 @@
+{
+  "channel" : "default",
+  "layers" : [
+    {
+      "id" : "left",
+      "input" : [
+        { "x" : 0, "y" : 0 },
+        { "x" : 1, "y" : 0 },
+        { "x" : 1, "y" : 1 },
+        { "x" : 0, "y" : 1 }
+      ],
+      "kind" : "surface",
+      "name" : "左の壁",
+      "shape" : {
+        "corners" : [
+          { "x" : 0, "y" : 0 },
+          { "x" : 960, "y" : 0 },
+          { "x" : 960, "y" : 1080 },
+          { "x" : 0, "y" : 1080 }
+        ],
+        "kind" : "quad"
+      },
+      "stream" : "mokume:Bricks/main",
+      "visible" : true
+    },
+    {
+      "id" : "right",
+      "input" : [
+        { "x" : 0, "y" : 0 },
+        { "x" : 1, "y" : 0 },
+        { "x" : 1, "y" : 1 },
+        { "x" : 0, "y" : 1 }
+      ],
+      "kind" : "surface",
+      "name" : "右の壁",
+      "shape" : {
+        "corners" : [
+          { "x" : 960, "y" : 0 },
+          { "x" : 1920, "y" : 0 },
+          { "x" : 1920, "y" : 1080 },
+          { "x" : 960, "y" : 1080 }
+        ],
+        "kind" : "quad"
+      },
+      "stream" : "mokume:Waves/main",
+      "visible" : true
+    }
+  ],
+  "outputs" : [
+    {
+      "display" : { "id" : 0, "name" : "出力 1" },
+      "id" : "output-1",
+      "regions" : [
+        {
+          "blend" : true,
+          "id" : "region-1",
+          "keystone" : [
+            { "x" : 0, "y" : 0 },
+            { "x" : 1, "y" : 0 },
+            { "x" : 1, "y" : 1 },
+            { "x" : 0, "y" : 1 }
+          ],
+          "name" : "出力 1",
+          "placement" : { "height" : 1080, "width" : 1920, "x" : 0, "y" : 0 },
+          "rect" : { "height" : 1, "width" : 1, "x" : 0, "y" : 0 }
+        }
+      ]
+    }
+  ],
+  "schemaVersion" : 3,
+  "sources" : [
+    {
+      "folder" : "../sketches/Bricks",
+      "sketch" : "Bricks",
+      "stream" : "mokume:Bricks/main",
+      "window" : "main"
+    },
+    {
+      "bundleIdentifier" : "com.example.waves",
+      "sketch" : "Waves",
+      "stream" : "mokume:Waves/main",
+      "window" : "main"
+    }
+  ]
+}
