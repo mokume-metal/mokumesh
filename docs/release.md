@@ -5,17 +5,56 @@ SPDX-License-Identifier: MIT
 
 # 版を出す
 
-`v` で始まる tag を push すると、[Release のワークフロー](../.github/workflows/release.yml)が DMG を組み、Developer ID で署名して公証し、更新の一覧 (`appcast.xml`) と一緒に Release として公開する。
+[Release のワークフロー](../.github/workflows/release.yml)が毎週月曜 10:23 (日本時間) に動き、前の版からの変更をまとめて [Release](https://github.com/mokume-metal/mokumesh/releases) を出す。`feat`・`fix`・`perf`・破壊的変更 (題の `!`) が無い週は出さない。
+
+次の週を待てないときは、手で起こす。
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+gh workflow run release.yml --ref main -R mokume-metal/mokumesh
 ```
 
-`v0.1.0-beta.1` のような試用版は prerelease になり、アプリの更新の対象にはならない。
+- **版**は、前の版より後のコミットの題から決まる。1.0 未満では `feat` と破壊的変更が minor、`fix` と `perf` が patch を上げる。tag は打たない。すべて通った後に、Release と一緒に作られる
+- **ノート**も同じ題から作る。PR の題がそのまま利用者に見えるので、できるようになったことが伝わる題にする
+
+次の版とノートは、手元でも確かめられる。
+
+```bash
+git fetch --tags
+scripts/release.sh next-version
+scripts/release.sh notes v0.2.0
+```
+
+Release に置くもの:
+
+| ファイル | 使い道 |
+| --- | --- |
+| `mokumesh.dmg` | 手で入れる人に渡す。README のリンクがいつも最新版を指すように、名前に版を入れない |
+| `mokumesh-X.Y.Z.zip` | アプリの更新に使う。`appcast.xml` が指しているので、消さない |
+| `mokumesh-X.Y.Z.dSYM.zip` | クラッシュの記録から、落ちた行を調べるときに使う。組み直したものでは代わりにならない |
+| `appcast.xml` | アプリが新しい版を知る |
+
+公証はアプリと DMG の両方で受ける。DMG だけだと、取り出したアプリにチケットが付かず、ネットにつながらない会場の Mac で初めて開くときに止まりうる。
+
+更新は知らせるだけで、入れるのは人が選ぶ。終了したときに勝手に入れ替わると、本番の直前に版が変わりうる。
+
+DMG を開いたときの絵は `scripts/dmg/background.swift`、アイコンの位置とウィンドウの大きさは `scripts/dmg/settings.py` にある。`make dmg && open dist/mokumesh.dmg` で見られる。
+
+## 失敗したとき
+
+Release と tag は最後に作るので、途中で失敗しても何も残らない。原因を直して、手でもう一度起こす。
+
+| 失敗した所 | 見る所 |
+| --- | --- |
+| 値が揃っているか確かめる | 足りない名前が出る |
+| 署名の証明書を入れる | `.p12` とパスワードの組の違いか、証明書の期限切れ |
+| 組み立て・署名・公証 | 起動しないときは、足りない部品の名前がログに出る。公証の 401 は、`NOTARY_KEY` と `NOTARY_KEY_ID` (`.p8` のファイル名にある) と `NOTARY_ISSUER_ID` の組の違い。Apple の規約の更新に同意を待っていることもある |
+| ノートと更新の一覧を作る | `SPARKLE_PRIVATE_KEY` と `SPARKLE_PUBLIC_KEY` の組の違い |
+
+壊れた版を出したら、直した版を手で起こして出す。更新は大きい版へしか進まないので、Release を消しても、もう更新した人は戻らない。
 
 ## 準備 (1 度だけ)
 
-要る値は、このリポジトリの environment `release` に置く。environment の値を読めるのは、許した tag から走ったジョブだけで、PR のジョブには渡らない。**値を Issue・PR・コミット・チャットに書かない。**
+要る値は、このリポジトリの environment `release` に置く。environment の値を読めるのは `main` で走ったジョブだけで、PR のジョブには渡らない。**値を Issue・PR・コミット・チャットに書かない。**
 
 | 名前 | 種類 | 中身 |
 | --- | --- | --- |
@@ -29,7 +68,7 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ### 1. environment を作る
 
-リポジトリの Settings → Environments で `release` を作り、Deployment branches and tags を「Selected branches and tags」にして、tag の規則 `v*` を足す。
+リポジトリの Settings → Environments で `release` を作り、Deployment branches and tags を「Selected branches and tags」にして、branch の規則 `main` だけを足す。
 
 ### 2. Developer ID の証明書
 
