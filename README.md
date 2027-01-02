@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 [mokume](https://github.com/mokume-metal/mokume) で作った作品を、プロジェクタで平面や立体物へ投影するためのマッピングのソフト (macOS / Apple Silicon・Swift + Metal)。MadMapper のような有料の道具に頼らずに、mokume の作品を本番へ出せるようにする。
 
-> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) と、画面で頂点を実物に合わせる 3D のモデル (OBJ) まで。プロジェクタの重なりは、全体が 1 台分の明るさになるようにブレンドする。メッシュはまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にあり、ブレンド・メッシュ・3D の設計は [ADR-0005](docs/decisions/0005-projectors-and-shapes.md) で決めた。
+> **状態: 作りはじめ。** 専用の受け渡しと Syphon から受け、映像の一部を切り取った面をステージに置き、複数のプロジェクタにまたがって台形補正して映すところまで。層として重ねるマスク (自分より下の層を覆う) と、画面で頂点を実物に合わせる 3D のモデル (OBJ) まで。プロジェクタの重なりは、全体が 1 台分の明るさになるようにブレンドする。メッシュはまだ無い。設計の土台は [ADR-0001](docs/decisions/0001-foundations.md)・[ADR-0002](docs/decisions/0002-stage-layers-projector-placement.md)・[ADR-0003](docs/decisions/0003-editor-architecture.md) にあり、ブレンド・メッシュ・3D の設計は [ADR-0005](docs/decisions/0005-projectors-and-shapes.md) で、走っている mokume の作品を何も書き足さずに受ける設計 (まだ実装していない) は [ADR-0004](docs/decisions/0004-running-sketches-as-sources.md) で決めた。
 
 ## するもの
 
@@ -23,7 +23,7 @@ SPDX-License-Identifier: MIT
 ## mokume との関係
 
 - 絵は **Syphon** でも、mokumesh が配る**専用の受け渡し**でも受け取れる。専用の受け渡しは、フレームの番号と時刻・名前つきの映像を運び、面を他のプロセスから読める形にしない。Syphon で送る他のアプリの絵も映せる
-- 専用の受け渡しは、いまは Syphon と同じ 8 bit・コピー 1 回である。mokume に汎用の出口の口 (コピー 0 回・半精度) が入ったら、送り手の部品だけを差し替えて上回る ([ADR-0001](docs/decisions/0001-foundations.md) 決定 3 の改訂)
+- 専用の受け渡しは、いまは Syphon と同じ 8 bit・コピー 1 回である。半精度の絵は、mokume の本体が走っている作品から直に渡す口で受ける予定である ([ADR-0004](docs/decisions/0004-running-sketches-as-sources.md))
 
 ## スケッチから送る
 
