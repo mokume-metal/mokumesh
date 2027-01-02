@@ -196,21 +196,24 @@ extension EditorSession {
         }
     }
 
-    /// 同じ名前の映像を見分けるための添え書き。同じ作品が 2 つ以上走っていれば、その数も添える。
+    /// 映像が指す作品が、いくつ走っているか。
+    public func copyCount(ofStream stream: String) -> Int {
+        switch sketchMatches[stream] {
+        case .copies(let copies): copies.count
+        case .running(let sketch), .outdated(let sketch): sketches.count { $0.work == sketch.work }
+        case .candidates, .missing, nil: 0
+        }
+    }
+
+    /// 同じ名前の映像を見分けるための添え書き。並んでいなければ `nil`。
     public func detail(ofStream stream: String) -> String? {
         guard let match = sketchMatches[stream] else { return nil }
-        switch match {
-        case .copies(let copies): return "\(copies.count) つ走っています · \(copies[0].work.place.label)"
-        case .running(let sketch):
-            let count = sketches.count { $0.work == sketch.work }
-            if count > 1 { return "\(count) つ走っています · \(sketch.detail)" }
-        case .outdated, .candidates, .missing: break
-        }
         let name = title(ofStream: stream)
         guard sketchMatches.keys.contains(where: { $0 != stream && title(ofStream: $0) == name }) else { return nil }
         switch match {
         case .running(let sketch), .outdated(let sketch): return sketch.detail
-        case .copies, .candidates, .missing: return document.config.work(of: stream)?.place.label
+        case .copies(let copies): return copies[0].work.place.label
+        case .candidates, .missing: return document.config.work(of: stream)?.place.label
         }
     }
 

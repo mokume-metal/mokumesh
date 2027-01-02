@@ -114,12 +114,13 @@ struct RunningSketchTests {
         session.setSketches([shown, first])
         session.setSketches([shown, first, second])
         #expect(session.sketchMatches[bricks] == .copies([first, second]))
-        #expect(session.detail(ofStream: bricks)?.hasPrefix("2 つ") == true)
+        #expect(session.copyCount(ofStream: bricks) == 2)
         session.addSurface(showing: bricks)
         #expect(session.sketchTargets[bricks] == nil)
         session.chooseSketch("2", for: bricks)
         #expect(session.sketchTargets[bricks] == "2")
-        #expect(session.detail(ofStream: bricks)?.hasPrefix("2 つ") == true)
+        #expect(session.copyCount(ofStream: bricks) == 2)
+        #expect(session.copyCount(ofStream: "mokume:Alpha/main") == 1)
     }
 
     @Test("場所だけが違う作品には繋がず、候補に出す。選ぶと、その映像を使う面がすべて替わる")

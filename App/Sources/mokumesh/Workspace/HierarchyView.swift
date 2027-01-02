@@ -88,6 +88,10 @@ struct HierarchyView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.title).lineLimit(1).truncationMode(.middle)
+                let copies = session.copyCount(ofStream: item.name)
+                if copies > 1 {
+                    Text("\(copies) つ走っています").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
                 if let detail = session.detail(ofStream: item.name) {
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }
