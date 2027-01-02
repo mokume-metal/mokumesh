@@ -46,6 +46,10 @@ public final class EditorSession {
     ]
     /// 届いている映像を、面が使わないものも含めて「入力」の節に絵で見せるか。操作窓を出すときに入れる。
     public var previewsInputs = false
+    /// 選んだ面を、出力で白く光らせるか (どの面を触っているかを、投影先で確かめるため)。
+    public var highlightsSelection = false
+    /// ステージのペインの拡大。
+    public var stageZoom = PaneZoom()
     /// 入力のペインが最後に見せた映像。選択が映像から離れても、入力のペインはこれを見せ続ける。
     private var lastInputStream: String?
     /// 最後に選んだ領域。選択が領域から離れても、モデルに合わせる領域はこれのまま変えない。
@@ -97,18 +101,24 @@ public final class EditorSession {
     }
 
     /// 出力に描くもの (層と、使う模様と、台の重なりをブレンドするか)。模様を出していれば、層は模様だけになる。
-    /// 模様は、重なりを合わせるために縁まで見えるよう、ブレンドしない。
+    /// 模様は、重なりを合わせるために縁まで見えるよう、ブレンドしない。模様を出していなければ、
+    /// `highlightsSelection` のとき、選んだ面を白一色にする。
     public func content(for output: MappingConfig.Output) -> (
         layers: [MappingConfig.Layer], patterns: [String: TestPattern.Spec], isBlended: Bool
     ) {
         let config = document.config
         guard testPatterns.contains(output.id), let index = config.outputIndex(output.id) else {
-            return (config.layers, TestPattern.used(by: config.layers), true)
+            let layers = highlightsSelection
+                ? TestPattern.highlighting(selectedSurfaces, in: config.layers) : config.layers
+            return (layers, TestPattern.used(by: layers), true)
         }
         let before = config.outputs[..<index].reduce(0) { $0 + $1.regions.count }
         let (layers, patterns) = TestPattern.content(for: output, firstNumber: before + 1)
         return (layers, patterns, false)
     }
+
+    /// ステージのペインに、ステージが見えているか (モデルに合わせている間は、モデルに替わる)。
+    public var isStageShown: Bool { paneLayout.isShown(.stage) && !isCalibrating }
 
     // MARK: - 出し方
 

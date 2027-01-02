@@ -3,7 +3,16 @@
 
 import AppKit
 import MokumeshEditor
+import MokumeshMapping
 import QuartzCore
+
+/// ペインの見える範囲を変える操作。点と量はペインの point (左上原点・y は下向き)。
+enum PaneZoomGesture {
+    /// `at` の下の点を動かさずに `factor` 倍する。
+    case zoom(factor: Double, at: Point)
+    /// 中身を動かす。
+    case pan(Point)
+}
 
 /// ペインの描く場所 1 つ (ADR-0003 決定 6)。
 ///
@@ -17,6 +26,8 @@ final class MetalCanvasView: MetalLayerView {
 
     /// 描く中身。描く直前に、いまの大きさ (point) で呼ぶ。
     var scene: (CGSize) -> RenderScene? = { _ in nil }
+    /// スクロールとピンチの受け手。`nil` なら、受けずに次へ回す。
+    var onZoom: ((PaneZoomGesture) -> Void)?
 
     /// - Parameter frameRate: 1 秒に描く回数の上限。`nil` なら表示装置の更新ごとに描く。
     init(hub: FrameHub, frameRate: Float? = nil) {
@@ -48,6 +59,33 @@ final class MetalCanvasView: MetalLayerView {
         displayLink?.invalidate()
         displayLink = nil
         hub.removePane(self)
+    }
+
+    // MARK: - スクロールとピンチ
+
+    /// トラックパッドのスクロールは移動、⌘ を押しながらのスクロールとマウスのホイールは拡大。
+    override func scrollWheel(with event: NSEvent) {
+        guard let onZoom else { return super.scrollWheel(with: event) }
+        let isPrecise = event.hasPreciseScrollingDeltas
+        guard !isPrecise || event.modifierFlags.contains(.command) else {
+            onZoom(.pan(Point(x: event.scrollingDeltaX, y: event.scrollingDeltaY)))
+            return
+        }
+        // 指を離した後の惰性では拡大を続けない
+        guard event.momentumPhase.isEmpty, event.scrollingDeltaY != 0 else { return }
+        // ホイールの量は行数で、速く回すと大きくなる。1 度に飛びすぎないように抑える
+        let amount = isPrecise ? event.scrollingDeltaY * 0.01 : min(max(event.scrollingDeltaY, -3), 3) * 0.15
+        onZoom(.zoom(factor: exp(amount), at: location(of: event)))
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard let onZoom else { return super.magnify(with: event) }
+        onZoom(.zoom(factor: max(1 + event.magnification, 0.1), at: location(of: event)))
+    }
+
+    private func location(of event: NSEvent) -> Point {
+        let point = convert(event.locationInWindow, from: nil)
+        return Point(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
     }
 
     @objc private func screenChanged(_ notification: Notification) {

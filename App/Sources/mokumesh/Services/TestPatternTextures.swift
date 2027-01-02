@@ -65,6 +65,11 @@ final class TestPatternTextures {
     /// 模様を描く。黒地に 100 画素ごとの格子・中心の十字・台ごとの色の枠・大きな番号 (無ければ円) と名前。
     private static func draw(_ spec: TestPattern.Spec, in context: CGContext) {
         let width = CGFloat(spec.width), height = CGFloat(spec.height)
+        if spec == TestPattern.highlightSpec {
+            context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            return
+        }
         let color = NSColor(
             hue: spec.number.map { CGFloat(($0 - 1) % 6) / 6 } ?? 0.5, saturation: 0.8, brightness: 1, alpha: 1
         ).cgColor

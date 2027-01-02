@@ -135,6 +135,22 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         session.isCalibrating.toggle()
     }
 
+    @objc func toggleHighlight(_ sender: Any?) {
+        session.highlightsSelection.toggle()
+    }
+
+    @objc func zoomStageIn(_ sender: Any?) {
+        session.stageZoom = session.stageZoom.scaled(by: PaneZoom.step)
+    }
+
+    @objc func zoomStageOut(_ sender: Any?) {
+        session.stageZoom = session.stageZoom.scaled(by: 1 / PaneZoom.step)
+    }
+
+    @objc func showWholeStage(_ sender: Any?) {
+        session.stageZoom = .init()
+    }
+
     @objc func addOutput(_ sender: NSMenuItem) {
         let display = sender.representedObject as? DisplayInfo
         session.addOutput(display: display)
@@ -154,6 +170,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         case #selector(toggleCalibration(_:)):
             menuItem.state = session.isCalibrating ? .on : .off
             return true
+        case #selector(toggleHighlight(_:)):
+            menuItem.state = session.highlightsSelection ? .on : .off
+            return true
+        case #selector(zoomStageIn(_:)):
+            return session.isStageShown && session.stageZoom.scale < PaneZoom.range.upperBound
+        case #selector(zoomStageOut(_:)), #selector(showWholeStage(_:)):
+            return session.isStageShown && !session.stageZoom.isWhole
         default:
             return true
         }
@@ -174,12 +197,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         static let delete = NSToolbarItem.Identifier("mokumesh.delete")
         static let keystone = NSToolbarItem.Identifier("mokumesh.keystone")
         static let calibration = NSToolbarItem.Identifier("mokumesh.calibration")
+        static let highlight = NSToolbarItem.Identifier("mokumesh.highlight")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .toggleSidebar, .sidebarTrackingSeparator, ToolbarID.add, ToolbarID.delete, .flexibleSpace,
-            ToolbarID.keystone, ToolbarID.calibration, .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector,
+            ToolbarID.keystone, ToolbarID.calibration, ToolbarID.highlight, .inspectorTrackingSeparator, .flexibleSpace, .toggleInspector,
         ]
     }
 
@@ -215,6 +239,10 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
                 identifier, symbol: "cube.transparent", label: "モデル合わせ",
                 tip: "モデルの頂点の印をプロジェクタで映し、ドラッグと矢印キー (shift で 10 画素) で実物の角へ合わせる",
                 action: #selector(toggleCalibration(_:)))
+        case ToolbarID.highlight:
+            return toggle(
+                identifier, symbol: "lightbulb", label: "光らせる",
+                tip: "選んだ面を、出力の窓と出力のペインで白く光らせる", action: #selector(toggleHighlight(_:)))
         default:
             return nil
         }
@@ -257,6 +285,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         // 項目がまだ無くても状態を読み、観測の対象にする
         let states = [
             ToolbarID.keystone: session.showsKeystoneHandles, ToolbarID.calibration: session.isCalibrating,
+            ToolbarID.highlight: session.highlightsSelection,
         ]
         for item in window?.toolbar?.items ?? [] {
             guard let isOn = states[item.itemIdentifier] else { continue }

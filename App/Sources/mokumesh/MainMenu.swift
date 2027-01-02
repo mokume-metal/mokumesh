@@ -62,6 +62,12 @@ enum MainMenu {
             item(
                 "モデルの頂点を実物に合わせる", #selector(WorkspaceWindowController.toggleCalibration(_:)), "j",
                 [.command, .option]),
+            item(
+                "選んだ面を光らせる", #selector(WorkspaceWindowController.toggleHighlight(_:)), "l", [.command, .option]),
+            .separator(),
+            item("ステージを拡大", #selector(WorkspaceWindowController.zoomStageIn(_:)), "+"),
+            item("ステージを縮小", #selector(WorkspaceWindowController.zoomStageOut(_:)), "-"),
+            item("ステージの全体を見る", #selector(WorkspaceWindowController.showWholeStage(_:)), "0"),
         ]
         menu.addItem(submenu("表示", viewItems))
         let window = submenu("ウインドウ", [
