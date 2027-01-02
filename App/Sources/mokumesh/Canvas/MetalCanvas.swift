@@ -10,10 +10,12 @@ import SwiftUI
 /// (ドラッグ中でも SwiftUI の再評価を待たない)。
 struct MetalCanvas: NSViewRepresentable {
     let hub: FrameHub
+    /// 1 秒に描く回数の上限。`nil` なら表示装置の更新ごとに描く。
+    var frameRate: Float?
     let scene: (CGSize) -> RenderScene?
 
     func makeNSView(context: Context) -> MetalCanvasView {
-        let view = MetalCanvasView(hub: hub)
+        let view = MetalCanvasView(hub: hub, frameRate: frameRate)
         view.scene = scene
         return view
     }

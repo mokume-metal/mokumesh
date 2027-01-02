@@ -11,6 +11,8 @@ import SwiftUI
 /// - マスク: 選んだマスクの頂点をドラッグで動かし、辺のドラッグでそこに頂点を足して掴み、内側の
 ///   ドラッグで全体を動かす。頂点をクリックして ⌫ で消す (3 点は下回らない)
 ///
+/// 階層の「入力」の映像を落とすと、落とした所にその映像の面ができる。
+///
 /// 矢印キーは掴んだ隅・頂点 (無ければ全体) を 1 画素、shift で 10 画素動かす。
 struct StagePane: View {
     let context: AppContext
@@ -56,6 +58,9 @@ struct StagePane: View {
         }
         .tapping { viewPoint, viewport in tap(at: viewPoint, viewport) }
         .dragging(layerDrag)
+        .droppingStream { [session = session] stream, point in
+            session.addSurface(showing: stream, at: point) != nil
+        }
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -73,7 +78,8 @@ struct StagePane: View {
             if config.layers.isEmpty && config.outputs.isEmpty {
                 PanePlaceholder(
                     title: "面も出力もありません", systemImage: "square.on.square.dashed",
-                    description: "ツールバーの ＋ から足してください。")
+                    description: "ツールバーの ＋ から足すか、「入力」の映像をここへ落としてください。")
+                    .allowsHitTesting(false)
             }
         }
     }
